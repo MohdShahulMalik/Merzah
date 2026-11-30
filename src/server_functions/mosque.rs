@@ -521,14 +521,20 @@ pub async fn update_adhan_jamat_times(
     if !mosque_admin.is_app_admin()
         && let Err(e) = is_mosque_admin(&mosque_admin.id, &mosque_id, &db).await
     {
-        let msg = match e {
+        let response = match e {
             UserElevationError::Unauthorized => {
-                "The user trying to update mosque info is not an admin of that mosque".to_string()
+                let msg = "The user trying to update mosque info is not an admin of that mosque"
+                    .to_string();
+                error!("{}", msg);
+                responder.unauthorized(msg)
             }
-            _ => "Failed to verify admin permissions".to_string(),
+            _ => {
+                let msg = "Failed to verify admin permissions".to_string();
+                error!("{}", msg);
+                responder.internal_server_error(msg)
+            }
         };
-        error!("{}", msg);
-        return Ok(responder.internal_server_error(msg));
+        return Ok(response);
     }
 
     match db
@@ -941,14 +947,20 @@ pub async fn update_mosque_personnel(
     if !auth_user.is_app_admin()
         && let Err(e) = is_mosque_admin(&auth_user.id, &mosque_id, &db).await
     {
-        let msg = match e {
+        let response = match e {
             UserElevationError::Unauthorized => {
-                "The user trying to update mosque info is not an admin of that mosque".to_string()
+                let msg = "The user trying to update mosque info is not an admin of that mosque"
+                    .to_string();
+                error!("{}", msg);
+                responder.unauthorized(msg)
             }
-            _ => "Failed to verify admin permissions".to_string(),
+            _ => {
+                let msg = "Failed to verify admin permissions".to_string();
+                error!("{}", msg);
+                responder.internal_server_error(msg)
+            }
         };
-        error!("{}", msg);
-        return Ok(responder.internal_server_error(msg));
+        return Ok(response);
     }
 
     let update_query = format!(
