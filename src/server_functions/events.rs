@@ -247,7 +247,7 @@ pub async fn fetch_users_favorite_mosques_events(
                 title: title,
                 description: description,
                 category: category,
-                date: date,
+                date: type::string(date),
                 speaker: speaker,
                 mosque_name: mosque.name
             }
@@ -272,7 +272,7 @@ pub async fn fetch_users_favorite_mosques_events(
                 title: title,
                 description: description,
                 category: category,
-                date: date,
+                date: type::string(date),
                 speaker: speaker,
                 mosque_name: mosque.name
             }
@@ -296,7 +296,7 @@ pub async fn fetch_users_favorite_mosques_events(
                 title: title,
                 description: description,
                 category: category,
-                date: date,
+                date: type::string(date),
                 speaker: speaker,
                 mosque_name: mosque.name
             }
@@ -408,7 +408,7 @@ pub async fn fetch_mosque_events(
                     title: title,
                     description: description,
                     category: category,
-                    date: date,
+                    date: type::string(date),
                     speaker: speaker,
                     mosque_name: mosque.name
                 } AS event,
@@ -437,7 +437,7 @@ pub async fn fetch_mosque_events(
                     title: title,
                     description: description,
                     category: category,
-                    date: date,
+                    date: type::string(date),
                     speaker: speaker,
                     mosque_name: mosque.name
                 } AS event,
