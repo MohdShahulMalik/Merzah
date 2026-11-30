@@ -99,9 +99,10 @@ def resolve_created_by(value, what):
 def sql(query, params=None):
     """Run one SQL statement, return its result payload (raise on error).
 
-    `params` are sent as SurrealQL variables ($name), which is how record ids
-    have to be passed: a record id in a string literal is not the same thing
-    as a record id.
+    Record ids are inlined as `type::record(...)` expressions instead of being
+    passed as $name variables: SurrealDB 3 rejects `UPDATE $id`/`DELETE $id`
+    when the variable holds a plain string, and query-string variables can only
+    ever be strings.
     """
     creds = base64.b64encode(
         ("%s:%s" % (SURREAL_USER, SURREAL_PASS)).encode("utf-8")
@@ -262,16 +263,16 @@ def import_tracks(data_dir):
         if rows:
             track_id = record_id(rows[0])
             sql(
-                "UPDATE $id SET name = %s, description = %s, icon = %s, image_url = %s,"
+                "UPDATE %s SET name = %s, description = %s, icon = %s, image_url = %s,"
                 " sort_order = %d, deleted = false, updated_at = time::now()"
                 % (
+                    rid_expr(track_id),
                     esc(track["name"]),
                     esc(track["description"]),
                     val(track.get("icon")),
                     val(track.get("image_url")),
                     int(track.get("sort_order", 0)),
                 ),
-                {"id": track_id},
             )
             updated += 1
             print("  = track %s updated" % track["slug"], flush=True)
@@ -336,10 +337,11 @@ def import_courses(data_dir):
         if course_rows:
             course_id = record_id(course_rows[0])
             sql(
-                "UPDATE $id SET title = %s, description = %s, short_description = %s,"
+                "UPDATE %s SET title = %s, description = %s, short_description = %s,"
                 " track = %s, educator = %s, level = %s, status = %s, language = %s,"
                 " thumbnail_url = %s, video_url = %s, deleted = false, updated_at = time::now()"
                 % (
+                    rid_expr(course_id),
                     esc(course["title"]),
                     esc(course["description"]),
                     esc(course["short_description"]),
@@ -351,7 +353,6 @@ def import_courses(data_dir):
                     val(course.get("thumbnail_url")),
                     val(course.get("video_url")),
                 ),
-                {"id": course_id},
             )
             updated += 1
             print("  = course %s updated" % course["slug"], flush=True)
@@ -391,13 +392,13 @@ def import_courses(data_dir):
             if module_rows:
                 module_id = record_id(module_rows[0])
                 sql(
-                    "UPDATE $id SET description = %s, sort_order = %s, deleted = false,"
+                    "UPDATE %s SET description = %s, sort_order = %s, deleted = false,"
                     " updated_at = time::now()"
                     % (
+                        rid_expr(module_id),
                         val(module.get("description")),
                         val(module.get("sort_order", 0)),
                     ),
-                    {"id": module_id},
                 )
             else:
                 module_rows = sql(
@@ -426,12 +427,13 @@ def import_courses(data_dir):
                 if lesson_rows:
                     lesson_id = record_id(lesson_rows[0])
                     sql(
-                        "UPDATE $id SET content_type = %s, content = %s, video_url = %s,"
+                        "UPDATE %s SET content_type = %s, content = %s, video_url = %s,"
                         " video_duration_seconds = %s, audio_url = %s, pdf_url = %s,"
                         " external_url = %s, thumbnail_url = %s, duration_minutes = %s,"
                         " sort_order = %s, is_preview = %s, deleted = false,"
                         " updated_at = time::now()"
                         % (
+                            rid_expr(lesson_id),
                             esc(lesson["content_type"]),
                             esc(lesson["content"]),
                             val(lesson.get("video_url")),
@@ -444,7 +446,6 @@ def import_courses(data_dir):
                             val(lesson.get("sort_order", 0)),
                             val(lesson.get("is_preview", False)),
                         ),
-                        {"id": lesson_id},
                     )
                 else:
                     sql(
@@ -488,8 +489,8 @@ def import_courses(data_dir):
             for stale_id in record_ids_of(stale):
                 if stale_id not in kept_lesson_ids:
                     sql(
-                        "UPDATE $id SET deleted = true, updated_at = time::now()",
-                        {"id": stale_id},
+                        "UPDATE %s SET deleted = true, updated_at = time::now()"
+                        % rid_expr(stale_id)
                     )
 
         # Soft-delete modules that are no longer part of the seed.
@@ -500,8 +501,8 @@ def import_courses(data_dir):
         for stale_id in record_ids_of(stale):
             if stale_id not in kept_module_ids:
                 sql(
-                    "UPDATE $id SET deleted = true, updated_at = time::now()",
-                    {"id": stale_id},
+                    "UPDATE %s SET deleted = true, updated_at = time::now()"
+                    % rid_expr(stale_id)
                 )
 
         lesson_total = len(
@@ -512,9 +513,8 @@ def import_courses(data_dir):
             )
         )
         sql(
-            "UPDATE $id SET lesson_count = %d, updated_at = time::now()"
-            % (lesson_total,),
-            {"id": course_id},
+            "UPDATE %s SET lesson_count = %d, updated_at = time::now()"
+            % (rid_expr(course_id), lesson_total)
         )
     print("courses: %d created, %d updated" % (created, updated))
 
@@ -529,15 +529,22 @@ def sync_relation(table, parent_id, child_id, assignments):
         edge_id = record_id(rows[0])
         if assignments:
             sql(
-                "UPDATE $id SET %s"
-                % (", ".join("%s = %s" % (k, v) for k, v in assignments),),
-                {"id": edge_id},
+                "UPDATE %s SET %s"
+                % (
+                    rid_expr(edge_id),
+                    ", ".join("%s = %s" % (k, v) for k, v in assignments),
+                )
             )
         return
-    statement = "RELATE $parent -> %s -> $child" % table
+    # RELATE only parses a record-id literal or a variable on either side, so
+    # evaluate the type::record(...) expressions into variables first.
+    statement = (
+        "LET $parent = %s; LET $child = %s; RELATE $parent -> %s -> $child"
+        % (rid_expr(parent_id), rid_expr(child_id), table)
+    )
     if assignments:
         statement += " SET %s" % ", ".join("%s = %s" % (k, v) for k, v in assignments)
-    sql(statement, {"parent": parent_id, "child": child_id})
+    sql(statement)
 
 
 def import_roadmaps(data_dir):
@@ -574,10 +581,11 @@ def import_roadmaps(data_dir):
         if roadmap_rows:
             roadmap_id = record_id(roadmap_rows[0])
             sql(
-                "UPDATE $id SET title = %s, description = %s, image_url = %s, track = %s,"
+                "UPDATE %s SET title = %s, description = %s, image_url = %s, track = %s,"
                 " difficulty = %s, estimated_weeks = %d, status = %s, created_by = %s,"
                 " deleted = false, updated_at = time::now()"
                 % (
+                    rid_expr(roadmap_id),
                     esc(roadmap["title"]),
                     esc(roadmap["description"]),
                     val(roadmap.get("image_url")),
@@ -587,7 +595,6 @@ def import_roadmaps(data_dir):
                     esc(status),
                     rid_expr(created_by),
                 ),
-                {"id": roadmap_id},
             )
             updated += 1
             print("  = roadmap %s updated" % roadmap["slug"], flush=True)
@@ -654,7 +661,7 @@ def import_roadmaps(data_dir):
                 continue
             out_id = record_id(out_rows[0])
             if out_id not in kept_course_ids:
-                sql("DELETE $id", {"id": edge_id})
+                sql("DELETE %s" % rid_expr(edge_id))
     print("roadmaps: %d created, %d updated" % (created, updated))
 
 
@@ -693,9 +700,10 @@ def import_frameworks(data_dir):
         if framework_rows:
             framework_id = record_id(framework_rows[0])
             sql(
-                "UPDATE $id SET title = %s, description = %s, image_url = %s, track = %s,"
+                "UPDATE %s SET title = %s, description = %s, image_url = %s, track = %s,"
                 " status = %s, created_by = %s, deleted = false, updated_at = time::now()"
                 % (
+                    rid_expr(framework_id),
                     esc(framework["title"]),
                     esc(framework["description"]),
                     val(framework.get("image_url")),
@@ -703,7 +711,6 @@ def import_frameworks(data_dir):
                     esc(status),
                     rid_expr(created_by),
                 ),
-                {"id": framework_id},
             )
             updated += 1
             print("  = framework %s updated" % framework["slug"], flush=True)
@@ -736,12 +743,12 @@ def import_frameworks(data_dir):
             if milestone_rows:
                 milestone_id = record_id(milestone_rows[0])
                 sql(
-                    "UPDATE $id SET description = %s, sort_order = %s"
+                    "UPDATE %s SET description = %s, sort_order = %s"
                     % (
+                        rid_expr(milestone_id),
                         val(milestone.get("description")),
                         val(milestone["sort_order"]),
                     ),
-                    {"id": milestone_id},
                 )
             else:
                 milestone_rows = sql(
@@ -795,7 +802,7 @@ def import_frameworks(data_dir):
                     continue
                 out_id = record_id(out_rows[0])
                 if out_id not in kept_course_ids:
-                    sql("DELETE $id", {"id": edge_id})
+                    sql("DELETE %s" % rid_expr(edge_id))
     print("frameworks: %d created, %d updated" % (created, updated))
 
 
