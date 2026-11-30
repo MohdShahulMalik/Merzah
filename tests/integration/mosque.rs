@@ -3,7 +3,7 @@ use chrono::NaiveTime;
 use merzah::auth::session::create_session;
 use merzah::{
     models::{
-        api_responses::{ApiResponse, MosqueResponse},
+        api_responses::{ApiResponse, MixedMosqueResponse},
         mosque::{MosqueRecord, MosqueSearchResult, NewMosque, PrayerTimes, PrayerTimesUpdate},
         user::User,
     },
@@ -31,6 +31,7 @@ struct AddSingleMosqueParams {
 struct FetchMosqueParams {
     lat: f64,
     lon: f64,
+    single_closest: bool,
 }
 
 #[derive(Serialize)]
@@ -68,10 +69,14 @@ struct AddFavoriteParams {
 struct Favorited {
     #[allow(dead_code)]
     id: RecordId,
+    // The SurrealValue derive does not inherit #[serde(...)] attributes, so the
+    // relation field names need their own #[surreal(rename)].
     #[serde(rename = "in")]
+    #[surreal(rename = "in")]
     #[allow(dead_code)]
     user: RecordId,
     #[serde(rename = "out")]
+    #[surreal(rename = "out")]
     #[allow(dead_code)]
     mosque: RecordId,
 }
@@ -306,6 +311,7 @@ async fn add_and_fetch_mosques() {
     let fetch_params = FetchMosqueParams {
         lat: 42.335,
         lon: -83.22,
+        single_closest: false,
     };
 
     // Trying form urlencoded first as it is the default for server functions without input=Json
@@ -323,10 +329,13 @@ async fn add_and_fetch_mosques() {
     }
 
     let api_response = response
-        .json::<ApiResponse<Vec<MosqueResponse>>>()
+        .json::<ApiResponse<MixedMosqueResponse>>()
         .await
         .expect("Failed to deserialize");
-    let mosques = api_response.data.expect("No data returned");
+    let mosques = match api_response.data.expect("No data returned") {
+        MixedMosqueResponse::MosquesVec(mosques) => mosques,
+        MixedMosqueResponse::SingleMosque(mosque) => vec![mosque],
+    };
 
     assert!(!mosques.is_empty(), "Should have found mosques in Dearborn");
 
@@ -402,6 +411,7 @@ async fn update_mosque_prayer_times() {
     let fetch_params = FetchMosqueParams {
         lat: 42.335,
         lon: -83.22,
+        single_closest: false,
     };
 
     let response = client
@@ -414,10 +424,13 @@ async fn update_mosque_prayer_times() {
     assert!(response.status().is_success(), "Failed to fetch mosques");
 
     let api_response = response
-        .json::<ApiResponse<Vec<MosqueResponse>>>()
+        .json::<ApiResponse<MixedMosqueResponse>>()
         .await
         .expect("Failed to deserialize");
-    let mosques = api_response.data.expect("No data returned");
+    let mosques = match api_response.data.expect("No data returned") {
+        MixedMosqueResponse::MosquesVec(mosques) => mosques,
+        MixedMosqueResponse::SingleMosque(mosque) => vec![mosque],
+    };
     let mosque_id = mosques.first().expect("No mosques found").id.clone();
 
     // 3. Create supervisor user
@@ -643,6 +656,7 @@ async fn favorite_and_unfavorite_mosques() {
     let fetch_params = FetchMosqueParams {
         lat: 28.625,
         lon: 77.295,
+        single_closest: false,
     };
     let response = client
         .post(&fetch_url)
@@ -652,10 +666,13 @@ async fn favorite_and_unfavorite_mosques() {
         .expect("Failed to fetch");
 
     let api_response = response
-        .json::<ApiResponse<Vec<MosqueResponse>>>()
+        .json::<ApiResponse<MixedMosqueResponse>>()
         .await
         .expect("Failed to deserialize");
-    let mosques = api_response.data.expect("No mosques data");
+    let mosques = match api_response.data.expect("No mosques data") {
+        MixedMosqueResponse::MosquesVec(mosques) => mosques,
+        MixedMosqueResponse::SingleMosque(mosque) => vec![mosque],
+    };
 
     assert!(mosques.len() >= 3, "Need at least 3 mosques for this test");
 
@@ -839,6 +856,7 @@ async fn test_favorite_mosque_with_both_auth_methods(
     let fetch_params = FetchMosqueParams {
         lat: 28.625,
         lon: 77.295,
+        single_closest: false,
     };
 
     let fetch_response = client
@@ -849,15 +867,19 @@ async fn test_favorite_mosque_with_both_auth_methods(
         .expect("Failed to fetch");
 
     let api_response = fetch_response
-        .json::<ApiResponse<Vec<MosqueResponse>>>()
+        .json::<ApiResponse<MixedMosqueResponse>>()
         .await
         .expect("Failed to deserialize");
-    let mosques = api_response.data.expect("No mosques");
+    let mosques = match api_response.data.expect("No mosques") {
+        MixedMosqueResponse::MosquesVec(mosques) => mosques,
+        MixedMosqueResponse::SingleMosque(mosque) => vec![mosque],
+    };
 
-    assert_eq!(
-        mosques.len(),
-        3,
-        "Should have exactly 3 mosques for this test"
+    // Live OSM data for this bbox changes over time, and the test only needs a
+    // mosque to favorite, so just require one.
+    assert!(
+        !mosques.is_empty(),
+        "Should have fetched at least one mosque for this test"
     );
 
     // 4. Add favorite using the specified auth method
