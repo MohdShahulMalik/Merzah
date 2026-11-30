@@ -3,7 +3,7 @@ use merzah::{
     models::{
         api_responses::ApiResponse,
         auth::{LoginFormData, Platform, RegistrationFormData},
-        user::Identifier,
+        user::{Identifier, normalize_email, normalize_mobile},
     },
     spawn_app,
 };
@@ -83,9 +83,11 @@ async fn register_server_fn_successfully_register_a_user(
     assert!(api_response.error.is_none());
 
     // Verify DB State
+    // Registration stores the normalized form of the identifier, so compare
+    // against that instead of the raw value from the test case.
     let (id_type, id_value) = match identifier {
-        Identifier::Email(e) => ("email", e),
-        Identifier::Mobile(m) => ("mobile", m),
+        Identifier::Email(e) => ("email", normalize_email(&e)),
+        Identifier::Mobile(m) => ("mobile", normalize_mobile(&m)),
         _ => panic!(),
     };
 
