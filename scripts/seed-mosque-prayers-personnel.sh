@@ -18,6 +18,11 @@
 
 set -uo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 env_value() { # env_value <key> — echo the numeric value of KEY from the app .env (never printed)
@@ -124,7 +129,7 @@ MOSQUES_JSON="$(post /mosques/fetch-mosques-for-location \
 MOSQUE_COUNT=$(_field "$MOSQUES_JSON" "len(d['data']['MosquesVec'])")
 if [ -z "$MOSQUE_COUNT" ] || [ "$MOSQUE_COUNT" = "0" ]; then
   echo "ERROR: no mosques found near ($USER_LAT, $USER_LON). Response:" >&2
-  echo "$MOSQUES_JSON" | head -c 300 >&2
+  echo "ERROR: no mosques found near user location." >&2
   exit 1
 fi
 say "Found $MOSQUE_COUNT mosque(s)"
@@ -154,7 +159,7 @@ while IFS='|' read -r MOSQUE_ID MOSQUE_NAME; do
     \"asr\": \"15:$(printf '%02d' $(( (minute + 20) % 60 ))):00\",
     \"maghrib\": \"18:$(printf '%02d' $(( (minute + 25) % 60 ))):00\",
     \"isha\": \"19:$(printf '%02d' $(( (minute + 35) % 60 ))):00\",
-    \"jumuah\": \"12:$(printf '%02d' $(( (minute + 40) % 60 ))):00\"
+    \"jummah\": \"12:$(printf '%02d' $(( (minute + 40) % 60 ))):00\"
   }"
   printf -v jamat '%s' "{
     \"fajr\": \"06:$(printf '%02d' $(( (minute + 15) % 60 ))):00\",
@@ -162,7 +167,7 @@ while IFS='|' read -r MOSQUE_ID MOSQUE_NAME; do
     \"asr\": \"16:$(printf '%02d' $(( (minute + 15) % 60 ))):00\",
     \"maghrib\": \"19:$(printf '%02d' $(( (minute + 5) % 60 ))):00\",
     \"isha\": \"20:$(printf '%02d' $(( (minute + 10) % 60 ))):00\",
-    \"jumuah\": \"13:$(printf '%02d' $(( (minute + 20) % 60 ))):00\"
+    \"jummah\": \"13:$(printf '%02d' $(( (minute + 20) % 60 ))):00\"
   }"
 
   # ---------- 1. prayer times ----------
