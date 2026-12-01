@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # ============================================================
 # login.sh - Login user and return session token
 # ============================================================
@@ -32,12 +37,21 @@ while getopts "m:p:" opt; do
     esac
 done
 
+# Read a single key from a dotenv-style file WITHOUT sourcing it.
+get_key() {
+    local file="$1" key="$2" value
+    value=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$file" 2>/dev/null | tail -n1 \
+        | sed -E "s/^[^=]*=[[:space:]]*//" | tr -d '\r' | sed -E "s/[[:space:]]+#.*$//" \
+        | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/")
+    printf '%s' "$value"
+}
+
 # Load saved credentials if not provided
 if [ -z "$MOBILE" ] || [ -z "$PASSWORD" ]; then
     if [ -f "$STATE_FILE" ]; then
-        # shellcheck source=/dev/null
-        source "$STATE_FILE"
-        echo "Using saved credentials from $STATE_FILE"
+        MOBILE="${MOBILE:-$(get_key "$STATE_FILE" MOBILE)}"
+        PASSWORD="${PASSWORD:-$(get_key "$STATE_FILE" PASSWORD)}"
+        echo "Using saved credentials."
     else
         echo "ERROR: No credentials provided and no saved state found."
         echo "Usage: $0 -m '+1234567890' -p 'password'"
@@ -49,7 +63,6 @@ fi
 echo "===================================================="
 echo "Logging in"
 echo "===================================================="
-echo "  Mobile: $MOBILE"
 echo "===================================================="
 
 RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "$URL" \
@@ -67,7 +80,6 @@ BODY=$(echo "$RESPONSE" | sed '$d')
 
 echo ""
 echo "Response (HTTP $HTTP_CODE):"
-echo "$BODY" | head -c 500
 echo ""
 
 if [ "$HTTP_CODE" -eq 200 ]; then
@@ -76,7 +88,6 @@ if [ "$HTTP_CODE" -eq 200 ]; then
     if [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ]; then
         echo ""
         echo "SUCCESS: Logged in!"
-        echo "Session Token: $TOKEN"
 
         # Update auth state
         cat > "$STATE_FILE" << EOF
@@ -84,7 +95,7 @@ TOKEN=$TOKEN
 MOBILE=$MOBILE
 PASSWORD=$PASSWORD
 EOF
-        echo "Auth state saved to $STATE_FILE"
+        echo "Auth state saved."
     else
         echo "ERROR: Could not extract session token from response"
         exit 1

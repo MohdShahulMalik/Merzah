@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # ============================================================
 # logout.sh - Logout user
 # ============================================================
@@ -21,6 +26,15 @@ STATE_FILE="$(dirname "$0")/.auth_state"
 
 TOKEN=""
 
+# Read a single key from a dotenv-style file WITHOUT sourcing it.
+get_key() {
+    local file="$1" key="$2" value
+    value=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$file" 2>/dev/null | tail -n1 \
+        | sed -E "s/^[^=]*=[[:space:]]*//" | tr -d '\r' | sed -E "s/[[:space:]]+#.*$//" \
+        | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/")
+    printf '%s' "$value"
+}
+
 # Parse arguments
 while getopts "t:" opt; do
     case $opt in
@@ -32,9 +46,8 @@ done
 # Load saved token if not provided
 if [ -z "$TOKEN" ]; then
     if [ -f "$STATE_FILE" ]; then
-        # shellcheck source=/dev/null
-        source "$STATE_FILE"
-        echo "Using saved token from $STATE_FILE"
+        TOKEN="${TOKEN:-$(get_key "$STATE_FILE" TOKEN)}"
+        echo "Using saved token."
     else
         echo "ERROR: No token provided and no saved state found."
         echo "Usage: $0 -t 'session_token'"
@@ -60,7 +73,6 @@ BODY=$(echo "$RESPONSE" | sed '$d')
 
 echo ""
 echo "Response (HTTP $HTTP_CODE):"
-echo "$BODY" | head -c 500
 echo ""
 
 if [ "$HTTP_CODE" -eq 200 ]; then
@@ -70,12 +82,11 @@ if [ "$HTTP_CODE" -eq 200 ]; then
     # Clear token from state file (keep other fields)
     if [ -f "$STATE_FILE" ]; then
         sed -i 's/^TOKEN=.*/TOKEN=/' "$STATE_FILE"
-        echo "Token cleared from $STATE_FILE"
+        echo "Token cleared."
     fi
 else
     echo "WARNING: Logout returned HTTP $HTTP_CODE"
-    echo "Response: $BODY"
-    # Still clear the token locally
+        # Still clear the token locally
     if [ -f "$STATE_FILE" ]; then
         sed -i 's/^TOKEN=.*/TOKEN=/' "$STATE_FILE"
     fi

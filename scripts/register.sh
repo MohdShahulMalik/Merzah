@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # ============================================================
 # register.sh - Register a random user and return session token
 # ============================================================
@@ -71,10 +76,6 @@ PASSWORD=$(generate_password)
 echo "===================================================="
 echo "Registering new user"
 echo "===================================================="
-echo "  Name:     $USERNAME"
-echo "  Email:    $EMAIL"
-echo "  Mobile:   $MOBILE"
-echo "  Password: $PASSWORD"
 echo "===================================================="
 
 # Use mobile identifier for mobile platform
@@ -95,7 +96,6 @@ BODY=$(echo "$RESPONSE" | sed '$d')
 
 echo ""
 echo "Response (HTTP $HTTP_CODE):"
-echo "$BODY" | head -c 500
 echo ""
 
 if [ "$HTTP_CODE" -eq 200 ]; then
@@ -105,7 +105,6 @@ if [ "$HTTP_CODE" -eq 200 ]; then
     if [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ]; then
         echo ""
         echo "SUCCESS: User registered!"
-        echo "Session Token: $TOKEN"
 
         # Save auth state for other scripts
         cat > "$STATE_FILE" << EOF
@@ -115,11 +114,10 @@ EMAIL=$EMAIL
 MOBILE=$MOBILE
 PASSWORD=$PASSWORD
 EOF
-        echo "Auth state saved to $STATE_FILE"
+        echo "Auth state saved."
     else
         echo "ERROR: Could not extract session token from response"
-        echo "Full response: $BODY"
-        exit 1
+                exit 1
     fi
 else
     echo "ERROR: Registration failed with HTTP $HTTP_CODE"
