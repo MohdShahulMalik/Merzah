@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # ============================================================
 # populate_courses.sh - Import Islamic educational courses
 # ============================================================

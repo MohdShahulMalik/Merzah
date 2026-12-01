@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # ============================================================
 # populate_events.sh - Populate events for existing mosques
 # ============================================================
@@ -28,6 +33,15 @@ URL="${BASE_URL}${ENDPOINT}"
 STATE_FILE="$(dirname "$0")/.auth_state"
 TOKEN="${MERZAH_TOKEN:-}"
 
+# Read a single key from a dotenv-style file WITHOUT sourcing it.
+get_key() {
+    local file="$1" key="$2" value
+    value=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$file" 2>/dev/null | tail -n1 \
+        | sed -E "s/^[^=]*=[[:space:]]*//" | tr -d '\r' | sed -E "s/[[:space:]]+#.*$//" \
+        | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/")
+    printf '%s' "$value"
+}
+
 # Parse arguments
 while getopts "t:" opt; do
     case $opt in
@@ -39,9 +53,8 @@ done
 # Load saved token if not provided
 if [ -z "$TOKEN" ]; then
     if [ -f "$STATE_FILE" ]; then
-        # shellcheck source=/dev/null
-        source "$STATE_FILE"
-        echo "Using saved token from $STATE_FILE"
+        TOKEN="${TOKEN:-$(get_key "$STATE_FILE" TOKEN)}"
+        echo "Using saved token."
     fi
 fi
 
@@ -95,11 +108,11 @@ add_event() {
             echo "    OK"
             return 0
         else
-            echo "    FAILED: $body"
+            echo "    FAILED"
             return 1
         fi
     else
-        echo "    FAILED: HTTP $http_code - $body"
+        echo "    FAILED: HTTP $http_code"
         return 1
     fi
 }
@@ -205,5 +218,5 @@ echo "  MOSQUE_2_ID=mosques:your_actual_id"
 echo "  MOSQUE_3_ID=mosques:your_actual_id"
 echo ""
 echo "To find mosque IDs, query your database:"
-echo "  surreal sql --endpoint ws://127.0.0.1:5100 --username root --password root \\"
+echo "  surreal db sql --endpoint ws://127.0.0.1:5100 --username root --password root \\"
 echo "    --database merzah --namespace merzah --query 'SELECT id, name FROM mosques'"

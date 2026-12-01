@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # ============================================================
 # populate_mosques.sh - Populate mosques for a geographic region
 # ============================================================
@@ -38,6 +43,15 @@ NORTH="${MERZAH_NORTH:-40.73}"
 EAST="${MERZAH_EAST:--73.85}"
 TOKEN="${MERZAH_TOKEN:-}"
 
+# Read a single key from a dotenv-style file WITHOUT sourcing it.
+get_key() {
+    local file="$1" key="$2" value
+    value=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$file" 2>/dev/null | tail -n1 \
+        | sed -E "s/^[^=]*=[[:space:]]*//" | tr -d '\r' | sed -E "s/[[:space:]]+#.*$//" \
+        | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/")
+    printf '%s' "$value"
+}
+
 # Parse arguments
 while getopts "s:w:n:e:t:" opt; do
     case $opt in
@@ -53,9 +67,8 @@ done
 # Load saved token if not provided
 if [ -z "$TOKEN" ]; then
     if [ -f "$STATE_FILE" ]; then
-        # shellcheck source=/dev/null
-        source "$STATE_FILE"
-        echo "Using saved token from $STATE_FILE"
+        TOKEN="${TOKEN:-$(get_key "$STATE_FILE" TOKEN)}"
+        echo "Using saved token."
     fi
 fi
 
@@ -97,21 +110,21 @@ while true; do
 
     if [ "$HTTP_CODE" -eq 200 ]; then
         if echo "$BODY" | grep -q '"error":null' || ( ! echo "$BODY" | grep -q '"error":' && echo "$BODY" | grep -q '"data":' ); then
-            echo "  SUCCESS: $BODY"
+            echo "  SUCCESS"
             echo ""
             echo "Mosques populated successfully!"
             break
         else
-            echo "  FAILED: Server returned logic error: $BODY"
+            echo "  FAILED: server returned logic error"
         fi
     elif [ "$HTTP_CODE" -eq 401 ] || [ "$HTTP_CODE" -eq 403 ]; then
         echo "  FAILED: HTTP $HTTP_CODE - Authorization required (need app_admin or mosque_supervisor role)"
-        echo "  $BODY"
+        
         exit 1
     elif [ "$HTTP_CODE" -eq 503 ] || [ "$HTTP_CODE" -eq 500 ]; then
         echo "  FAILED: HTTP $HTTP_CODE (OSM/Server Overload)"
     else
-        echo "  FAILED: HTTP $HTTP_CODE - $BODY"
+        echo "  FAILED: HTTP $HTTP_CODE"
     fi
 
     echo "  Retrying in $backoff seconds..."

@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # ============================================================
 # populate_test_mosques.sh - Add fake test mosques and their events
 # ============================================================
@@ -65,10 +70,8 @@ done
 # Load saved token if not provided
 if [ -z "$TOKEN" ]; then
     if [ -f "$STATE_FILE" ]; then
-        # shellcheck source=/dev/null
-        source "$STATE_FILE"
-        TOKEN="${TOKEN:-}"
-        echo "Using saved token from $STATE_FILE"
+        TOKEN="${TOKEN:-$(get_key "$STATE_FILE" TOKEN)}"
+        echo "Using saved token."
     fi
 fi
 
@@ -270,13 +273,13 @@ JSON
     fi
 
     if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "201" ]; then
-        echo "  FAILED: HTTP $HTTP_CODE - $RESPONSE_BODY"
+        echo "  FAILED: HTTP $HTTP_CODE"
         FAILURES=$((FAILURES + 1))
         continue
     fi
 
     if ! has_no_error "$RESPONSE_BODY"; then
-        echo "  FAILED: $RESPONSE_BODY"
+        echo "  FAILED"
         FAILURES=$((FAILURES + 1))
         continue
     fi
@@ -284,7 +287,7 @@ JSON
     mosque_id=$(extract_data_string "$RESPONSE_BODY")
 
     if [ -z "$mosque_id" ]; then
-        echo "  FAILED: could not read the id of the mosque from $RESPONSE_BODY"
+        echo "  FAILED: could not read the id of the mosque"
         FAILURES=$((FAILURES + 1))
         continue
     fi
@@ -337,13 +340,13 @@ JSON
     api_post "/mosques/events/add-event" "$payload"
 
     if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "201" ]; then
-        echo "  FAILED: $mosque_id - HTTP $HTTP_CODE - $RESPONSE_BODY"
+        echo "  FAILED: mosque - HTTP $HTTP_CODE"
         FAILURES=$((FAILURES + 1))
         continue
     fi
 
     if ! has_no_error "$RESPONSE_BODY"; then
-        echo "  FAILED: $mosque_id - $RESPONSE_BODY"
+        echo "  FAILED"
         FAILURES=$((FAILURES + 1))
         continue
     fi
@@ -362,7 +365,7 @@ api_get "/mosques/favorite"
 FAVORITES_BODY="$RESPONSE_BODY"
 
 if [ "$HTTP_CODE" != "200" ]; then
-    echo "  FAILED: could not read the favorites - HTTP $HTTP_CODE - $FAVORITES_BODY"
+    echo "  FAILED: could not read the favorites - HTTP $HTTP_CODE"
     FAILURES=$((FAILURES + 1))
 fi
 
@@ -381,13 +384,13 @@ for i in "${!MOSQUE_IDS[@]}"; do
     api_post "/mosques/add-favorite" "$payload"
 
     if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "201" ]; then
-        echo "  FAILED: $mosque_id - HTTP $HTTP_CODE - $RESPONSE_BODY"
+        echo "  FAILED: mosque - HTTP $HTTP_CODE"
         FAILURES=$((FAILURES + 1))
         continue
     fi
 
     if ! has_no_error "$RESPONSE_BODY"; then
-        echo "  FAILED: $mosque_id - $RESPONSE_BODY"
+        echo "  FAILED"
         FAILURES=$((FAILURES + 1))
         continue
     fi
@@ -408,7 +411,7 @@ api_post "/mosques/fetch-mosques-for-location" \
     "{ \"lat\": $USER_LAT, \"lon\": $USER_LON, \"single_closest\": false }"
 
 if [ "$HTTP_CODE" != "200" ]; then
-    echo "  FAILED: could not fetch the nearby mosques - HTTP $HTTP_CODE - $RESPONSE_BODY"
+    echo "  FAILED: could not fetch the nearby mosques - HTTP $HTTP_CODE"
     FAILURES=$((FAILURES + 1))
 else
     for i in "${!MOSQUE_LABELS[@]}"; do
@@ -432,7 +435,7 @@ for i in "${!MOSQUE_IDS[@]}"; do
         "{ \"mosque_id\": \"$mosque_id\" }"
 
     if [ "$HTTP_CODE" != "200" ]; then
-        echo "  FAILED: $mosque_id - HTTP $HTTP_CODE - $RESPONSE_BODY"
+        echo "  FAILED: mosque - HTTP $HTTP_CODE"
         FAILURES=$((FAILURES + 1))
         continue
     fi

@@ -1,5 +1,10 @@
 #!/bin/bash
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # Configuration
 BASE_URL="http://127.0.0.1:3000"
 ENDPOINT="/mosques/add-mosque-of-region"
@@ -86,19 +91,19 @@ add_mosques() {
             # Check if the ApiResponse contains an error
             # Robust check: Success if "error":null OR "error" is missing but "data" is present
             if echo "$body" | grep -q '"error":null' || ( ! echo "$body" | grep -q '"error":' && echo "$body" | grep -q '"data":' ); then
-                echo "  SUCCESS: $body"
+                echo "  SUCCESS"
                 return 0
             else
-                echo "  FAILED: Server returned logic error: $body"
+                echo "  FAILED: server returned logic error"
             fi
         elif [ "$http_code" -eq 503 ] || [ "$http_code" -eq 500 ]; then
             echo "  FAILED: HTTP $http_code (OSM/Server Overload)"
         elif [ "$http_code" -eq 401 ] || [ "$http_code" -eq 403 ]; then
-            echo "  FAILED: HTTP $http_code (Authentication/authorization failed) - $body"
-            echo "  Check the TOKEN in $AUTH_STATE_FILE. Not retrying."
+            echo "  FAILED: HTTP $http_code (auth)"
+            echo "  Check auth token. Not retrying."
             return 1
         else
-            echo "  FAILED: HTTP $http_code - $body"
+            echo "  FAILED: HTTP $http_code"
         fi
 
         echo "  Retrying in $backoff seconds..."
