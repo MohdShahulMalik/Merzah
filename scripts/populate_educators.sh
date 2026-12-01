@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # ============================================================
 # populate_educators.sh - Create educator records
 # ============================================================
@@ -25,15 +30,26 @@ PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 DATA_DIR="$PROJECT_ROOT/scripts/data"
 EDUCATORS_FILE="$DATA_DIR/educators.json"
 
-SURREAL_USER=$(grep '^SURREAL_USER' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
-SURREAL_PASS=$(grep '^SURREAL_PASS' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
-SURREAL_URL=$(grep '^SURREAL_URL' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
-SURREAL_NS=$(grep '^SURREAL_NS' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
-SURREAL_DB=$(grep '^SURREAL_DB' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
+SURREAL_USER=$(grep -E '^[[:space:]]*SURREAL_USER[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+SURREAL_PASS=$(grep -E '^[[:space:]]*SURREAL_PASS[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+SURREAL_URL=$(grep -E '^[[:space:]]*SURREAL_URL[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+SURREAL_NS=$(grep -E '^[[:space:]]*SURREAL_NS[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+SURREAL_DB=$(grep -E '^[[:space:]]*SURREAL_DB[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+
+
+# Normalize SURREAL_URL (ws/wss/http/https or bare host) to an HTTP(S) base
+# for the /sql endpoint.
+case "$SURREAL_URL" in
+    wss://*) SURREAL_HTTP_BASE="https://${SURREAL_URL#wss://}" ;;
+    ws://*) SURREAL_HTTP_BASE="http://${SURREAL_URL#ws://}" ;;
+    http://*|https://*) SURREAL_HTTP_BASE="$SURREAL_URL" ;;
+    *) SURREAL_HTTP_BASE="http://${SURREAL_URL}" ;;
+esac
+SURREAL_HTTP_BASE="${SURREAL_HTTP_BASE%/}"
 
 # Run one statement and print the raw JSON result.
 sql() {
-    curl -s -X POST "http://${SURREAL_URL}/sql" \
+    curl -s -X POST "${SURREAL_HTTP_BASE}/sql" \
         -u "${SURREAL_USER}:${SURREAL_PASS}" \
         -H "surreal-ns: ${SURREAL_NS}" \
         -H "surreal-db: ${SURREAL_DB}" \
@@ -100,12 +116,12 @@ for name in "${EDUCATORS[@]}"; do
     existing=$(sql "SELECT VALUE id FROM users WHERE display_name = '${name}' LIMIT 1;" | print_id)
 
     if [ -n "$existing" ]; then
-        echo "  Exists: $name ($existing)"
+        echo "  Exists."
         id="$existing"
     else
         echo "  Creating: $name"
         id=$(sql "CREATE users SET display_name = '${name}', password_hash = 'external', role = 'educator', created_at = time::now(), updated_at = time::now();" | print_id)
-        echo "    ID: $id"
+        echo "    created"
     fi
 
     if [ -n "$id" ]; then
@@ -128,5 +144,5 @@ echo "===================================================="
 echo "Educator creation complete!"
 echo "===================================================="
 echo ""
-echo "Educator IDs saved to: $EDUCATOR_IDS_FILE"
+echo "Educator IDs saved."
 cat "$EDUCATOR_IDS_FILE"

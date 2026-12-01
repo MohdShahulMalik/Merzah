@@ -1,5 +1,10 @@
 #!/bin/bash
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # Elevates the user recorded in scripts/.auth_state to the "app_admin" role
 # directly in the database, so that authenticated requests through the server
 # functions are treated as an app admin.
@@ -71,13 +76,12 @@ case "$HTTP_BASE" in
     *)        HTTP_BASE="http://${HTTP_BASE}" ;;
 esac
 HTTP_BASE="${HTTP_BASE%/}"
+HTTP_BASE="${HTTP_BASE%/rpc}"
+HTTP_BASE="${HTTP_BASE%/}"
 
-# If SURREAL_URL carries no port, fall back to SURREAL_PORT.
-host_part="${HTTP_BASE#*://}"
-case "$host_part" in
-    *:*) ;;
-    *) [ -n "$SURREAL_PORT" ] && HTTP_BASE="${HTTP_BASE}:${SURREAL_PORT}" ;;
-esac
+# Note: SURREAL_PORT is not appended here. The SURREAL_URL-empty fallback above
+# already includes it, a local SURREAL_URL carries its own port, and appending
+# it to a cloud host (or to a URL that has one) produces a 404.
 
 AUTH_HEADER="Basic $(printf '%s:%s' "$SURREAL_USER" "$SURREAL_PASS" | base64 | tr -d '\n')"
 
@@ -91,7 +95,7 @@ run_sql() {
         --data-binary "$1"
 }
 
-echo "Resolving user from $AUTH_STATE_FILE on $HTTP_BASE (ns=$SURREAL_NS, db=$SURREAL_DB)"
+echo "Resolving user..."
 
 USER_ID=""
 
@@ -103,14 +107,14 @@ try_lookup() {
     http_code=$(echo "$response" | tail -n1)
     body=$(echo "$response" | sed '$d')
     if [ "$http_code" -ne 200 ]; then
-        echo "  [$label] HTTP $http_code - $body"
+        echo "  [$label] HTTP $http_code"
         return 1
     fi
     local id
-    id=$(printf '%s' "$body" | grep -oE 'users:[A-Za-z0-9_]+' | head -n1)
+    id=$(printf '%s' "$body" | grep -oE 'users:(\`[^\`]+\`|[A-Za-z0-9_-]+)' | head -n1)
     if [ -n "$id" ]; then
         USER_ID="$id"
-        echo "  [$label] matched $USER_ID"
+        echo "  [$label] matched"
         return 0
     fi
     echo "  [$label] no match"
@@ -133,27 +137,27 @@ if [ -z "$USER_ID" ] && [ -n "$MOBILE_NORM" ]; then
 fi
 
 if [ -z "$USER_ID" ]; then
-    echo "ERROR: could not resolve a user from TOKEN/EMAIL/MOBILE in $AUTH_STATE_FILE"
+    echo "ERROR: could not resolve a user from TOKEN/EMAIL/MOBILE"
     exit 1
 fi
 
-echo "Elevating $USER_ID to app_admin..."
+echo "Elevating user to app_admin..."
 
 update_response=$(run_sql "UPDATE ${USER_ID} SET role = 'app_admin', updated_at = time::now();")
 update_code=$(echo "$update_response" | tail -n1)
 update_body=$(echo "$update_response" | sed '$d')
 if [ "$update_code" -ne 200 ] || printf '%s' "$update_body" | grep -q '"status":"ERR"'; then
-    echo "FAILED to update $USER_ID: HTTP $update_code - $update_body"
+    echo "FAILED to update user: HTTP $update_code"
     exit 1
 fi
 
 verify_response=$(run_sql "SELECT id, role FROM ${USER_ID};")
 verify_body=$(echo "$verify_response" | sed '$d')
-echo "User record: $verify_body"
+echo "Checking app_admin role..."
 
 if printf '%s' "$verify_body" | grep -q '"app_admin"'; then
-    echo "SUCCESS: $USER_ID is now an app_admin"
+    echo "SUCCESS: user is now an app_admin"
 else
-    echo "WARNING: could not confirm app_admin role from response above"
+    echo "WARNING: could not confirm app_admin role"
     exit 1
 fi

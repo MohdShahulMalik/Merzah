@@ -1,6 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 
+# shellcheck source=/dev/null
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/sanitize.sh"
+sanitize_init
+sanitize_apply
+
 # ============================================================
 # populate_salafi_educators.sh - Create organisation educator accounts
 # ============================================================
@@ -26,15 +31,26 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(dirname "$SCRIPT_DIR")"
 
-SURREAL_USER=$(grep '^SURREAL_USER' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
-SURREAL_PASS=$(grep '^SURREAL_PASS' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
-SURREAL_URL=$(grep '^SURREAL_URL' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
-SURREAL_NS=$(grep '^SURREAL_NS' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
-SURREAL_DB=$(grep '^SURREAL_DB' "$PROJECT_ROOT/.env" | sed 's/.*= *//')
+SURREAL_USER=$(grep -E '^[[:space:]]*SURREAL_USER[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+SURREAL_PASS=$(grep -E '^[[:space:]]*SURREAL_PASS[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+SURREAL_URL=$(grep -E '^[[:space:]]*SURREAL_URL[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+SURREAL_NS=$(grep -E '^[[:space:]]*SURREAL_NS[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+SURREAL_DB=$(grep -E '^[[:space:]]*SURREAL_DB[[:space:]]*=' "$PROJECT_ROOT/.env" | tail -n1 | sed -E 's/^[^=]*=[[:space:]]*//' | tr -d '\r' | sed -E 's/^"(.*)"$/\1/; s/^\x27(.*)\x27$/\1/')
+
+
+# Normalize SURREAL_URL (ws/wss/http/https or bare host) to an HTTP(S) base
+# for the /sql endpoint.
+case "$SURREAL_URL" in
+    wss://*) SURREAL_HTTP_BASE="https://${SURREAL_URL#wss://}" ;;
+    ws://*) SURREAL_HTTP_BASE="http://${SURREAL_URL#ws://}" ;;
+    http://*|https://*) SURREAL_HTTP_BASE="$SURREAL_URL" ;;
+    *) SURREAL_HTTP_BASE="http://${SURREAL_URL}" ;;
+esac
+SURREAL_HTTP_BASE="${SURREAL_HTTP_BASE%/}"
 
 # Run one statement and print the raw JSON result.
 sql() {
-    curl -s -X POST "http://${SURREAL_URL}/sql" \
+    curl -s -X POST "${SURREAL_HTTP_BASE}/sql" \
         -u "${SURREAL_USER}:${SURREAL_PASS}" \
         -H "surreal-ns: ${SURREAL_NS}" \
         -H "surreal-db: ${SURREAL_DB}" \

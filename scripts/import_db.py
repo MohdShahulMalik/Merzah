@@ -68,7 +68,13 @@ def load_dotenv(path):
 load_dotenv(ENV_FILE)
 
 SURREAL_URL = os.environ.get("SURREAL_URL", "http://127.0.0.1:5100").rstrip("/")
-if "://" not in SURREAL_URL:
+if "://" in SURREAL_URL:
+    # The Rust WS client speaks ws(s), but the HTTP /sql API needs http(s);
+    # cloud (wss://) -> https://, local ws:// -> http://. http(s) pass through.
+    scheme, rest = SURREAL_URL.split("://", 1)
+    mapped = {"wss": "https", "ws": "http"}.get(scheme, scheme)
+    SURREAL_URL = mapped + "://" + rest
+else:
     # .env may hold a bare host:port (fine for the Rust WS client);
     # the HTTP API needs an explicit scheme.
     SURREAL_URL = "http://" + SURREAL_URL
@@ -130,7 +136,7 @@ def sql(query, params=None):
             payload = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", "replace")
-        sys.exit("error: HTTP %s from %s/sql\n%s" % (exc.code, SURREAL_URL, body))
+        sys.exit("error: HTTP %s from /sql\n%s" % (exc.code, body))
     if not isinstance(payload, list) or not payload:
         sys.exit("error: unexpected response: %r" % (payload,))
     first = payload[0]
@@ -207,6 +213,43 @@ def first_id(rows):
 
 
 UNUSABLE_PASSWORD_HASH = "UNUSABLE_SEED_ACCOUNT"
+
+# --- output scrubbing -----------------------------------------------------
+# Never print secret VALUES. Secret values are collected from the environment
+# and printed output is scrubbed through scrub(); nothing is read from .env
+# here (load_dotenv already populated os.environ above).
+_SECRET_ENV = (
+    "SURREAL_URL", "SURREAL_USER", "SURREAL_PASS", "SURREAL_PASSWORD",
+    "SURREAL_NS", "SURREAL_DB", "SURREAL_TOKEN", "SURREAL_ACCESS_KEY",
+    "SURREAL_SECRET_KEY", "TOKEN", "PASSWORD", "MERZAH_TOKEN",
+)
+_SECRETS = sorted(
+    {os.environ.get(n, "") for n in _SECRET_ENV if len(os.environ.get(n, "")) >= 4},
+    key=len, reverse=True,
+)
+_SECRETS.append(UNUSABLE_PASSWORD_HASH)
+_SECRETS.append(SURREAL_URL)
+
+def scrub(text):
+    """Replace registered secret values with *** in a string."""
+    out = str(text)
+    for secret in _SECRETS:
+        if secret:
+            out = out.replace(secret, "***")
+    return out
+
+class _ScrubStdout:
+    def __init__(self, stream):
+        self._stream = stream
+    def write(self, s):
+        return self._stream.write(scrub(s))
+    def flush(self):
+        return self._stream.flush()
+
+sys.stdout = _ScrubStdout(sys.stdout)
+sys.stderr = _ScrubStdout(sys.stderr)
+# --------------------------------------------------------------------------
+
 
 
 def educator_names():
