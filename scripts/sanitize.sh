@@ -64,7 +64,7 @@ _sanitize_add_from_file() {
         | sed -E "s/^[^=]*=[[:space:]]*//" \
         | tr -d '\r' \
         | sed -E "s/[[:space:]]+#.*$//" \
-        | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/")
+        | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/" || true)
     sanitize_add "$value"
 }
 

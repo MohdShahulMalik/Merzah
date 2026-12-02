@@ -50,7 +50,7 @@ get_key() {
     local value
     value=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$file" \
         | tail -n1 \
-        | sed -E "s/^[^=]*=[[:space:]]*//")
+        | sed -E "s/^[^=]*=[[:space:]]*//" || true)
     value=$(printf '%s' "$value" | tr -d '\r')
     value=$(printf '%s' "$value" | sed -E "s/[[:space:]]+#.*$//")
     value=$(printf '%s' "$value" | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/")

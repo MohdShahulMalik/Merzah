@@ -38,7 +38,7 @@ get_key() {
     local file="$1" key="$2" value
     value=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$file" 2>/dev/null | tail -n1 \
         | sed -E "s/^[^=]*=[[:space:]]*//" | tr -d '\r' | sed -E "s/[[:space:]]+#.*$//" \
-        | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/")
+        | sed -E "s/^\"(.*)\"$/\1/; s/^'(.*)'$/\1/" || true)
     printf '%s' "$value"
 }
 

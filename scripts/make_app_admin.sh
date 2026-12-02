@@ -76,7 +76,10 @@ case "$HTTP_BASE" in
     *)        HTTP_BASE="http://${HTTP_BASE}" ;;
 esac
 HTTP_BASE="${HTTP_BASE%/}"
+# SurrealDB serves WebSocket RPC at /rpc but the HTTP /sql API at the root;
+# drop a trailing /rpc (or /sql) so we POST to <base>/sql.
 HTTP_BASE="${HTTP_BASE%/rpc}"
+HTTP_BASE="${HTTP_BASE%/sql}"
 HTTP_BASE="${HTTP_BASE%/}"
 
 # Note: SURREAL_PORT is not appended here. The SURREAL_URL-empty fallback above
@@ -121,9 +124,12 @@ try_lookup() {
     return 1
 }
 
+TOKEN_MATCHED=0
 if [ -n "$TOKEN_HASH" ]; then
-    try_lookup "token" \
-        "SELECT VALUE user FROM sessions WHERE session_token = '${TOKEN_HASH}' LIMIT 1;" || true
+    if try_lookup "token" \
+        "SELECT VALUE user FROM sessions WHERE session_token = '${TOKEN_HASH}' LIMIT 1;"; then
+        TOKEN_MATCHED=1
+    fi
 fi
 
 if [ -z "$USER_ID" ] && [ -n "$EMAIL_LC" ]; then
@@ -142,6 +148,12 @@ if [ -z "$USER_ID" ]; then
 fi
 
 echo "Elevating user to app_admin..."
+
+if [ -n "$TOKEN_HASH" ] && [ "$TOKEN_MATCHED" -eq 0 ]; then
+    echo "WARNING: the saved session token is no longer valid (sessions expire after 1 hour)."
+    echo "         The role update below applies to the user, but requests using that token"
+    echo "         will still get 401 until you run scripts/login.sh to get a fresh one."
+fi
 
 update_response=$(run_sql "UPDATE ${USER_ID} SET role = 'app_admin', updated_at = time::now();")
 update_code=$(echo "$update_response" | tail -n1)

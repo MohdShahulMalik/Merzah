@@ -74,6 +74,10 @@ if "://" in SURREAL_URL:
     scheme, rest = SURREAL_URL.split("://", 1)
     mapped = {"wss": "https", "ws": "http"}.get(scheme, scheme)
     SURREAL_URL = mapped + "://" + rest
+# WebSocket RPC lives at /rpc; the HTTP /sql API is served at the root.
+for suffix in ("/rpc", "/sql"):
+    if SURREAL_URL.endswith(suffix):
+        SURREAL_URL = SURREAL_URL[: -len(suffix)]
 else:
     # .env may hold a bare host:port (fine for the Rust WS client);
     # the HTTP API needs an explicit scheme.

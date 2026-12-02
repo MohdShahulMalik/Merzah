@@ -20,7 +20,7 @@ get_key() {
     local value
     value=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "$file" \
         | tail -n1 \
-        | sed -E "s/^[^=]*=[[:space:]]*//")
+        | sed -E "s/^[^=]*=[[:space:]]*//" || true)
     # Strip trailing carriage return, surrounding single/double quotes and inline comments
     value=$(printf '%s' "$value" | tr -d '\r')
     value=$(printf '%s' "$value" | sed -E "s/[[:space:]]+#.*$//")
@@ -40,6 +40,29 @@ REGIONS=(
     "Jamia Hamdard, Delhi|28.51|77.24|28.53|77.26"
     "Mandawali, Delhi|28.61|77.28|28.64|77.31"
 )
+
+# Sessions expire after an hour, so a token saved by an earlier run can be
+# dead even though the user still exists (and is still app_admin). Log in
+# again with the credentials already in .auth_state and reload the token.
+REFRESHED_TOKEN=0
+refresh_auth_token() {
+    if [ "$REFRESHED_TOKEN" -eq 1 ]; then
+        return 1
+    fi
+    REFRESHED_TOKEN=1
+    echo "  Session token expired; logging in again..."
+    bash "$(dirname "$0")/login.sh" </dev/null >/dev/null 2>&1 || {
+        echo "  Could not log in again. Run scripts/login.sh manually."
+        return 1
+    }
+    AUTH_TOKEN=$(get_key "$AUTH_STATE_FILE" TOKEN)
+    if [ -z "$AUTH_TOKEN" ]; then
+        echo "  Login did not return a token. Run scripts/login.sh manually."
+        return 1
+    fi
+    echo "  Logged in again."
+    return 0
+}
 
 add_region() {
     local IFS='|'
@@ -82,6 +105,9 @@ add_region() {
             echo "  FAILED: HTTP $http_code (OSM/Server Overload)"
         elif [ "$http_code" -eq 401 ] || [ "$http_code" -eq 403 ]; then
             echo "  FAILED: HTTP $http_code (auth)"
+            if refresh_auth_token; then
+                continue
+            fi
             echo "  Check auth token. Not retrying."
             return 1
         else
@@ -103,9 +129,15 @@ add_region() {
 echo "Starting Mosque Population Script"
 echo "Target URL: $URL"
 
+FAILURES=0
 for region in "${REGIONS[@]}"; do
-    add_region "$region"
+    add_region "$region" || FAILURES=$((FAILURES + 1))
 done
 
 echo "----------------------------------------------------"
-echo "All regions processed successfully!"
+if [ "$FAILURES" -eq 0 ]; then
+    echo "All regions processed successfully!"
+else
+    echo "FAILED: $FAILURES region(s) did not populate"
+    exit 1
+fi

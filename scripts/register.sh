@@ -30,13 +30,13 @@ STATE_FILE="$(dirname "$0")/.auth_state"
 # Generate random alphanumeric string
 random_string() {
     local length="${1:-8}"
-    tr -dc 'a-z0-9' < /dev/urandom | head -c "$length"
+    tr -dc 'a-z0-9' < /dev/urandom | head -c "$length" || true
 }
 
 # Generate random digits
 random_digits() {
     local length="${1:-10}"
-    tr -dc '0-9' < /dev/urandom | head -c "$length"
+    tr -dc '0-9' < /dev/urandom | head -c "$length" || true
 }
 
 # Generate random name (capitalize first letter)

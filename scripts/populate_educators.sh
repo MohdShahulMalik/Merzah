@@ -46,6 +46,8 @@ case "$SURREAL_URL" in
     *) SURREAL_HTTP_BASE="http://${SURREAL_URL}" ;;
 esac
 SURREAL_HTTP_BASE="${SURREAL_HTTP_BASE%/}"
+SURREAL_HTTP_BASE="${SURREAL_HTTP_BASE%/rpc}"
+SURREAL_HTTP_BASE="${SURREAL_HTTP_BASE%/sql}"
 
 # Run one statement and print the raw JSON result.
 sql() {
