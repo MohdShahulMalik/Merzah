@@ -66,6 +66,24 @@ fi
 # ============================================================
 # Helper function to add an event
 # ============================================================
+REFRESHED_TOKEN=0
+refresh_auth_token() {
+    if [ "$REFRESHED_TOKEN" -eq 1 ]; then
+        return 1
+    fi
+    REFRESHED_TOKEN=1
+    echo "  Session token expired; logging in again..."
+    if bash "$(dirname "$0")/login.sh" </dev/null >/dev/null 2>&1; then
+        TOKEN="$(get_key "$STATE_FILE" TOKEN)"
+        if [ -n "${TOKEN:-}" ]; then
+            echo "  Logged in again."
+            return 0
+        fi
+    fi
+    echo "  Could not log in again. Run scripts/login.sh manually."
+    return 1
+}
+
 add_event() {
     local title="$1"
     local description="$2"
@@ -81,27 +99,34 @@ add_event() {
 
     echo "  Adding: $title ($category)"
 
-    local response
-    response=$(curl -s -w "\n%{http_code}" -X POST "$URL" \
-        -H "Content-Type: application/json" \
-        -H "Authorization: Bearer $TOKEN" \
-        -d "{
-            \"create_event\": {
-                \"title\": \"$title\",
-                \"description\": \"$description\",
-                \"category\": \"$category\",
-                \"date\": \"$date\",
-                \"mosque\": \"$mosque_id\",
-                $speaker_field
-                \"recurrence_pattern\": null,
-                \"recurrence_duration\": null
-            }
-        }")
+    local attempt response http_code body
+    for attempt in 1 2; do
+        response=$(curl -s -w "\n%{http_code}" -X POST "$URL" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer $TOKEN" \
+            -d "{
+                \"create_event\": {
+                    \"title\": \"$title\",
+                    \"description\": \"$description\",
+                    \"category\": \"$category\",
+                    \"date\": \"$date\",
+                    \"mosque\": \"$mosque_id\",
+                    $speaker_field
+                    \"recurrence_pattern\": null,
+                    \"recurrence_duration\": null
+                }
+            }")
 
-    local http_code
-    http_code=$(echo "$response" | tail -n1)
-    local body
-    body=$(echo "$response" | sed '$d')
+        http_code=$(echo "$response" | tail -n1)
+        body=$(echo "$response" | sed '$d')
+
+        if [ "$http_code" -eq 401 ] || [ "$http_code" -eq 403 ]; then
+            if [ "$attempt" -eq 1 ] && refresh_auth_token; then
+                continue
+            fi
+        fi
+        break
+    done
 
     if [ "$http_code" -eq 200 ] || [ "$http_code" -eq 201 ]; then
         if echo "$body" | grep -q '"error":null' || ( ! echo "$body" | grep -q '"error":' && echo "$body" | grep -q '"data":' ); then

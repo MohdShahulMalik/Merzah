@@ -91,6 +91,7 @@ echo "===================================================="
 # Retry with exponential backoff (same pattern as populate_delhi.sh)
 backoff=5
 attempt=1
+REFRESHED_TOKEN=0
 
 while true; do
     echo "[$(date +%T)] Attempt $attempt..."
@@ -119,7 +120,19 @@ while true; do
         fi
     elif [ "$HTTP_CODE" -eq 401 ] || [ "$HTTP_CODE" -eq 403 ]; then
         echo "  FAILED: HTTP $HTTP_CODE - Authorization required (need app_admin or mosque_supervisor role)"
-        
+        if [ "${REFRESHED_TOKEN:-0}" -eq 0 ]; then
+            REFRESHED_TOKEN=1
+            echo "  Session token expired; logging in again..."
+            if bash "$(dirname "$0")/login.sh" </dev/null >/dev/null 2>&1; then
+                TOKEN="${TOKEN:-$(get_key "$STATE_FILE" TOKEN)}"
+                TOKEN="$(get_key "$STATE_FILE" TOKEN)"
+                if [ -n "${TOKEN:-}" ]; then
+                    echo "  Logged in again."
+                    continue
+                fi
+            fi
+            echo "  Could not log in again. Run scripts/login.sh manually."
+        fi
         exit 1
     elif [ "$HTTP_CODE" -eq 503 ] || [ "$HTTP_CODE" -eq 500 ]; then
         echo "  FAILED: HTTP $HTTP_CODE (OSM/Server Overload)"

@@ -101,33 +101,75 @@ fi
 HTTP_CODE=""
 RESPONSE_BODY=""
 
+# Sessions expire after an hour. Refresh once so a stale .auth_state token
+# does not fail the whole run.
+REFRESHED_TOKEN=0
+refresh_auth_token() {
+    if [ "$REFRESHED_TOKEN" -eq 1 ]; then
+        return 1
+    fi
+    REFRESHED_TOKEN=1
+    echo "  Session token expired; logging in again..."
+    if bash "$(dirname "$0")/login.sh" </dev/null >/dev/null 2>&1; then
+        TOKEN="${MERZAH_TOKEN:-$(get_key "$STATE_FILE" TOKEN)}"
+        if [ -n "${TOKEN:-}" ]; then
+            echo "  Logged in again."
+            return 0
+        fi
+    fi
+    echo "  Could not log in again. Run scripts/login.sh manually."
+    return 1
+}
+
 # Performs a POST request against a server function and stores the status
-# code in HTTP_CODE and the body in RESPONSE_BODY.
+# code in HTTP_CODE and the body in RESPONSE_BODY. Retries once on 401/403
+# after refreshing the saved session token.
 api_post() {
     local path="$1"
     local body="$2"
     local response
+    local attempt
 
-    response=$(curl -s -w "\n%{http_code}" -X POST "${BASE_URL}${path}" \
-        -H "Content-Type: application/json" \
-        -H "Authorization: Bearer ${TOKEN}" \
-        -d "$body")
+    for attempt in 1 2; do
+        response=$(curl -s -w "\n%{http_code}" -X POST "${BASE_URL}${path}" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -d "$body")
 
-    HTTP_CODE=$(printf '%s' "$response" | tail -n1)
-    RESPONSE_BODY=$(printf '%s' "$response" | sed '$d')
+        HTTP_CODE=$(printf '%s' "$response" | tail -n1)
+        RESPONSE_BODY=$(printf '%s' "$response" | sed '$d')
+
+        if [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
+            if [ "$attempt" -eq 1 ] && refresh_auth_token; then
+                continue
+            fi
+        fi
+        return 0
+    done
 }
 
 # Performs a GET request against a server function and stores the status
-# code in HTTP_CODE and the body in RESPONSE_BODY.
+# code in HTTP_CODE and the body in RESPONSE_BODY. Retries once on 401/403
+# after refreshing the saved session token.
 api_get() {
     local path="$1"
     local response
+    local attempt
 
-    response=$(curl -s -w "\n%{http_code}" -X GET "${BASE_URL}${path}" \
-        -H "Authorization: Bearer ${TOKEN}")
+    for attempt in 1 2; do
+        response=$(curl -s -w "\n%{http_code}" -X GET "${BASE_URL}${path}" \
+            -H "Authorization: Bearer ${TOKEN}")
 
-    HTTP_CODE=$(printf '%s' "$response" | tail -n1)
-    RESPONSE_BODY=$(printf '%s' "$response" | sed '$d')
+        HTTP_CODE=$(printf '%s' "$response" | tail -n1)
+        RESPONSE_BODY=$(printf '%s' "$response" | sed '$d')
+
+        if [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
+            if [ "$attempt" -eq 1 ] && refresh_auth_token; then
+                continue
+            fi
+        fi
+        return 0
+    done
 }
 
 # Extracts the "data" string of an ApiResponse.
