@@ -56,7 +56,7 @@ sql() {
         -H "surreal-ns: ${SURREAL_NS}" \
         -H "surreal-db: ${SURREAL_DB}" \
         -H "Accept: application/json" \
-        -d "$1"
+        -d "$1" || true
 }
 
 # Print the first record id of a query result ("table:id"), or nothing.
@@ -67,7 +67,9 @@ try:
     data = json.load(sys.stdin)
 except Exception:
     sys.exit(0)
-result = data[0].get('result') if data else None
+if not isinstance(data, list) or not data:
+    sys.exit(0)
+result = data[0].get('result') if isinstance(data[0], dict) else None
 if not result:
     sys.exit(0)
 row = result[0]
@@ -114,15 +116,17 @@ echo "[" > "$EDUCATOR_IDS_FILE"
 FIRST=true
 
 for name in "${EDUCATORS[@]}"; do
+    # Escape a single-quoted SurrealQL string (backslash, then quote).
+    esc=$(printf '%s' "$name" | sed -e 's/\\/\\\\/g' -e "s/'/\\\\'/g")
     # Reuse an existing account with the same display name (no duplicates).
-    existing=$(sql "SELECT VALUE id FROM users WHERE display_name = '${name}' LIMIT 1;" | print_id)
+    existing=$(sql "SELECT id FROM users WHERE display_name = '${esc}' LIMIT 1;" | print_id)
 
     if [ -n "$existing" ]; then
         echo "  Exists."
         id="$existing"
     else
         echo "  Creating: $name"
-        id=$(sql "CREATE users SET display_name = '${name}', password_hash = 'external', role = 'educator', created_at = time::now(), updated_at = time::now();" | print_id)
+        id=$(sql "CREATE users SET display_name = '${esc}', password_hash = 'external', role = 'educator', created_at = time::now(), updated_at = time::now();" | print_id)
         echo "    created"
     fi
 
