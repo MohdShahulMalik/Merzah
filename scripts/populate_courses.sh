@@ -47,7 +47,7 @@ echo ""
 # Run the import binary
 echo "Running import..."
 cd "$PROJECT_ROOT"
-cargo run --bin import --features ssr -- --courses
+cargo run --bin import --features ssr -- --tracks --courses
 
 echo ""
 echo "===================================================="
