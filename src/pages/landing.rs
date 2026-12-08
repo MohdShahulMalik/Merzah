@@ -38,7 +38,7 @@ pub fn Landing() -> impl IntoView {
                             href="#community"
                             class="inline-flex w-full items-center justify-center px-7 py-3.5 rounded-2xl bg-transparent border-indigo-400 border-2 hover:bg-indigo-200/30 transition-colors duration-300 cursor-pointer text-indigo-400 text-base font-bold sm:w-auto"
                         >
-                            "Explore Merzah"
+                            "Explore more"
                         </a>
                     </div>
                 </div>
@@ -48,7 +48,7 @@ pub fn Landing() -> impl IntoView {
             <section aria-label="What Merzah brings together" class="relative z-10">
                 <div class="max-w-6xl mx-auto px-5 sm:px-8 -mt-24">
                     <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                        <div class="rounded-2xl bg-surface-700 p-6 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
+                        <div class="flex flex-col rounded-2xl bg-surface-700 p-6 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
                             <span class="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-400/10 ring-1 ring-sky-200/70 dark:ring-sky-400/30">
                                 <svg
                                     class="w-6 h-6 text-sky-700 dark:text-sky-400"
@@ -67,14 +67,30 @@ pub fn Landing() -> impl IntoView {
                             <p class="mt-2 text-[15px] leading-relaxed text-foreground-600">
                                 "Live Adhan and Iqamah updates from your masjid."
                             </p>
-                            <a
-                                href="#start"
-                                class="mt-4 inline-flex items-center text-sm font-bold text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
-                            >
-                                "Get started " <span class="ml-1" aria-hidden="true">"→"</span>
-                            </a>
+                            <div class="mt-auto">
+                                <div class="relative mt-6 grid gap-2 border-t border-sky-200/70 pt-4 dark:border-sky-900/40">
+                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
+                                        <span
+                                            aria-hidden="true"
+                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#d4a500] text-[11px] leading-none font-bold text-[#d4a500]"
+                                        >
+                                            "1"
+                                        </span>
+                                        <span>"Imam posts a time"</span>
+                                    </p>
+                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
+                                        <span
+                                            aria-hidden="true"
+                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#d4a500] text-[11px] leading-none font-bold text-[#23104a]"
+                                        >
+                                            "2"
+                                        </span>
+                                        <span>"You see it instantly"</span>
+                                    </p>
+                                </div>
+                            </div>
                         </div>
-                        <div class="rounded-2xl bg-surface-700 p-6 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
+                        <div class="flex flex-col rounded-2xl bg-surface-700 p-6 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
                             <span class="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-400/10 ring-1 ring-sky-200/70 dark:ring-sky-400/30">
                                 <svg
                                     class="w-6 h-6 text-sky-700 dark:text-sky-400"
@@ -93,14 +109,30 @@ pub fn Landing() -> impl IntoView {
                             <p class="mt-2 text-[15px] leading-relaxed text-foreground-600">
                                 "Halaqahs, lectures, workshops, and local gatherings."
                             </p>
-                            <a
-                                href="#community"
-                                class="mt-4 inline-flex items-center text-sm font-bold text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
-                            >
-                                "Browse events " <span class="ml-1" aria-hidden="true">"→"</span>
-                            </a>
+                            <div class="mt-auto">
+                                <div class="relative mt-6 grid gap-2 border-t border-sky-200/70 pt-4 dark:border-sky-900/40">
+                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
+                                        <span
+                                            aria-hidden="true"
+                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#d4a500] text-[11px] leading-none font-bold text-[#d4a500]"
+                                        >
+                                            "1"
+                                        </span>
+                                        <span>"A halaqah is posted near you"</span>
+                                    </p>
+                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
+                                        <span
+                                            aria-hidden="true"
+                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#d4a500] text-[11px] leading-none font-bold text-[#23104a]"
+                                        >
+                                            "2"
+                                        </span>
+                                        <span>"You just show up"</span>
+                                    </p>
+                                </div>
+                            </div>
                         </div>
-                        <div class="rounded-2xl bg-surface-700 p-6 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)] sm:col-span-2 lg:col-span-1">
+                        <div class="flex flex-col rounded-2xl bg-surface-700 p-6 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)] sm:col-span-2 lg:col-span-1">
                             <span class="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-400/10 ring-1 ring-sky-200/70 dark:ring-sky-400/30">
                                 <svg
                                     class="w-6 h-6 text-sky-700 dark:text-sky-400"
@@ -122,12 +154,28 @@ pub fn Landing() -> impl IntoView {
                             <p class="mt-2 text-[15px] leading-relaxed text-foreground-600">
                                 "Guided paths in Islamic knowledge, career, and life skills."
                             </p>
-                            <a
-                                href="#community"
-                                class="mt-4 inline-flex items-center text-sm font-bold text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
-                            >
-                                "Explore paths " <span class="ml-1" aria-hidden="true">"→"</span>
-                            </a>
+                            <div class="mt-auto">
+                                <div class="relative mt-6 grid gap-2 border-t border-sky-200/70 pt-4 dark:border-sky-900/40">
+                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
+                                        <span
+                                            aria-hidden="true"
+                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#d4a500] text-[11px] leading-none font-bold text-[#d4a500]"
+                                        >
+                                            "1"
+                                        </span>
+                                        <span>"Pick a path"</span>
+                                    </p>
+                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
+                                        <span
+                                            aria-hidden="true"
+                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#d4a500] text-[11px] leading-none font-bold text-[#23104a]"
+                                        >
+                                            "2"
+                                        </span>
+                                        <span>"The next lesson is ready"</span>
+                                    </p>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
