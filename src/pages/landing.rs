@@ -7,25 +7,25 @@ pub fn Landing() -> impl IntoView {
             // ============================ HERO ============================
             <header class="relative flex flex-col text-center">
                 <div class="relative z-0 mx-auto flex w-full max-w-3xl flex-col items-center px-6 pt-14 pb-36 md:pt-20">
-                    <a href="/" class="inline-flex flex-col items-center select-none" aria-label="Merzah home">
+                    <div class="inline-flex flex-col items-center select-none" aria-label="Merzah home">
                         <img
                             src="/assets/logo.png"
                             alt="Merzah emblem"
                             class="w-24 h-24 md:w-28 md:h-28 rounded-full object-cover shadow-lg shadow-purple-950/20 ring-1 ring-purple-950/10"
                         />
                         <img src="/assets/logo-text.png" alt="Merzah" class="mt-6 h-14 md:h-16 w-auto" />
-                    </a>
+                    </div>
                     <h1 class="mt-5 text-xl md:text-2xl font-semibold leading-snug text-foreground-900 antialiased">
                         "Growing in deen and dunya, together."
                     </h1>
                     <p class="mt-5 text-base md:text-lg leading-relaxed max-w-2xl text-foreground-600">
-                        <span class="md:block">
+                        <span class="md:block md:whitespace-nowrap">
                             "Merzah gathers your masjid, your neighbors, and your growth into one home for"
                         </span>
-                        <span class="md:block">
+                        <span class="md:block md:whitespace-nowrap">
                             "everyday faith. Join your community, stay close, and keep moving forward"
                         </span>
-                        <span class="md:block">"in deen and dunya, together every day."</span>
+                        <span class="md:block md:whitespace-nowrap">"in deen and dunya, together every day."</span>
                     </p>
                     <div class="mt-9 flex w-full flex-col items-stretch justify-center gap-4 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
                         <a
