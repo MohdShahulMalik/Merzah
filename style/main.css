@@ -135,6 +135,28 @@
       scroll-behavior: auto;
     }
   }
+
+  /* Remove all scrollbars while keeping scrolling functional */
+  *,
+  ::before,
+  ::after {
+    scrollbar-width: none; /* Firefox */
+    scrollbar-gutter: auto;
+    -ms-overflow-style: none; /* IE and legacy Edge */
+  }
+
+  *::-webkit-scrollbar,
+  *::-webkit-scrollbar-button,
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-track-piece,
+  *::-webkit-scrollbar-thumb,
+  *::-webkit-scrollbar-corner,
+  *::-webkit-resizer {
+    display: none; /* Chrome, Safari, Opera, Edge */
+    width: 0;
+    height: 0;
+    background: transparent;
+  }
 }
 
 @utility scrollbar-hide {
