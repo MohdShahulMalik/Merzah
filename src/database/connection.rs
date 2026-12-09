@@ -1,10 +1,16 @@
 use dotenvy::dotenv;
+use rustls::crypto::aws_lc_rs;
 use std::env;
 use surrealdb::Surreal;
 use surrealdb::engine::remote::ws::{Client, Ws, Wss};
 use surrealdb::opt::auth::Root;
 
 pub async fn init_db() -> Surreal<Client> {
+    // Both ring (via reqwest) and aws-lc-rs (via surrealdb) are compiled into
+    // the unified rustls crate, so rustls cannot auto-select a provider.
+    // Install aws-lc-rs explicitly before any TLS config is built.
+    let _ = aws_lc_rs::default_provider().install_default();
+
     dotenv().ok();
 
     let db_url = env::var("SURREAL_URL").expect("SURREAL_URL must be set");

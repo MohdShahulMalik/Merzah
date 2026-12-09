@@ -3000,6 +3000,7 @@ dependencies = [
  "reactive_stores",
  "reqwest 0.12.28",
  "rstest",
+ "rustls",
  "serde",
  "serde_json",
  "sha2",
