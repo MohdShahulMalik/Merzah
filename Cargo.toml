@@ -76,15 +76,21 @@ ssr = [
 default = ["web"]
 web = []
 
-# Defines a size-optimized profile for the WASM bundle in release mode
+[profile.release]
+# Stripping symbols shrinks the server binary a lot. That cuts image layer
+# size and the time Docker takes to export/push build layers.
+strip = true
+
+# Defines a size-optimized profile for the WASM bundle in release mode.
+# Deliberately not the slowest settings. opt-level 'z' + full LTO +
+# codegen-units = 1 made the wasm build take many extra minutes on a small
+# builder for a modest size win. 's' + thin LTO keeps most of the size
+# benefit and builds several times faster.
 [profile.wasm-release]
 inherits = "release"
-#This sets the optimization level to 'z', highest possible optimization, which prioritizes size optimization over speed
-opt-level = 'z'
-#Link Time Optimization: Whole-program optimization at the linking phase itself for smaller binaries
-lto = true
-#This forces the compiler to use a single codegen unit instead of the default 16 units used in release builds, this is better for optimization
-codegen-units = 1
+opt-level = 's'
+lto = "thin"
+codegen-units = 16
 #Skips unwinding for smaller binary size and compatibility with wasm environment
 panic = "abort"
 

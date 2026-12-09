@@ -1,15 +1,15 @@
 # syntax=docker/dockerfile:1
 
 # Builds the Merzah Leptos SSR app for Hostless (or any Docker host).
-# Runtime: Debian slim, non-root not used (Hostless runs the container as-is;
-# the app binds 0.0.0.0:$PORT).
+# Runtime: Debian slim; the app binds 0.0.0.0:$PORT.
 
 # ---------- CSS stage ----------
 FROM oven/bun:1-debian AS css
 WORKDIR /app
 COPY package.json bun.lock postcss.config.js ./
 COPY style ./style
-RUN bun install --frozen-lockfile \
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile \
     && bun run build:css
 
 # ---------- Rust build stage ----------
@@ -20,8 +20,8 @@ RUN apt-get update \
         pkg-config \
         curl \
         ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-RUN rustup target add wasm32-unknown-unknown
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add wasm32-unknown-unknown
 
 # Prebuilt cargo-leptos; compiling it from source would take 10+ minutes.
 ARG CARGO_LEPTOS_VERSION=0.3.11
@@ -30,14 +30,26 @@ RUN curl --proto '=https' --tlsv1.2 -LsSf \
         | sh
 
 WORKDIR /app
-# Cargo.lock is gitignored in this repo today; the "Cargo.lock*" glob keeps the
-# build working either way. See .gitignore note in DEPLOYMENT.md.
-COPY Cargo.toml Cargo.lock* ./
+COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY assets ./assets
 COPY --from=css /app/style/output ./style/output
 
-RUN cargo leptos build --release
+# Cache mounts keep the cargo registry and the whole target dir out of the
+# image layers. On a builder with a persistent cache (Hostless imports and
+# exports one) repeat builds reuse already compiled dependencies instead of
+# recompiling all ~600 crates because one source file changed. It also stops
+# multi-GB target layers being written out on every build, which alone took
+# about 6 minutes in the failed 30 minute build.
+# Artifacts are copied to /out inside the same RUN because cache mount
+# contents do not become part of a layer for later stages to copy from.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/app/target \
+    cargo leptos build --release \
+    && mkdir -p /out \
+    && cp target/release/merzah /out/merzah \
+    && cp -a target/site /out/site
 
 # ---------- Runtime stage ----------
 FROM debian:bookworm-slim
@@ -47,8 +59,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY --from=build /app/target/release/merzah /app/merzah
-COPY --from=build /app/target/site /app/site
+COPY --from=build /out/merzah /app/merzah
+COPY --from=build /out/site /app/site
 
 ENV LEPTOS_SITE_ROOT=/app/site \
     LEPTOS_ENV=PROD
