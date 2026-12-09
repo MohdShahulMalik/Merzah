@@ -14,10 +14,10 @@ RUN bun install --frozen-lockfile \
 
 # ---------- Rust build stage ----------
 FROM rust:1-bookworm AS build
+# No libssl-dev: reqwest now uses rustls, so nothing compiles OpenSSL.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         pkg-config \
-        libssl-dev \
         curl \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -44,7 +44,6 @@ FROM debian:bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
-        libssl3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

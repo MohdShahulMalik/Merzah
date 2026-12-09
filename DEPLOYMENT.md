@@ -18,8 +18,8 @@ Merzah is a Leptos SSR app on actix-web. It builds into a single binary
 - The release build failed with "queries overflow the depth limit". `src/lib.rs`
   already had `#![recursion_limit = "256"]` but `src/main.rs` (the SSR bin)
   didn't; added the same attribute there. Required for any release build.
-- `reqwest` uses the default native-tls, so OpenSSL is required at build and
-  runtime. The Dockerfile installs `libssl-dev` (build) and `libssl3` (runtime).
+- `reqwest` uses rustls (`rustls-tls-webpki-roots`), so no OpenSSL is compiled
+  at build time and no `libssl3` is needed at runtime.
 - `Cargo.lock` was gitignored. It is an executable, not a library; the lock is
   now tracked so builds are reproducible. If you'd rather not commit it, say so.
 - Nothing in the app reads `.env` at build time; `dotenv()` is optional at
