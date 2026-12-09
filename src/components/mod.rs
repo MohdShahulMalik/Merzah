@@ -2,6 +2,7 @@ pub mod icons;
 pub mod cards;
 pub mod favorites;
 pub mod filters;
+pub mod footer;
 pub mod form_field;
 pub mod location;
 pub mod mihrab;

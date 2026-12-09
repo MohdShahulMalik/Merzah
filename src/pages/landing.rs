@@ -1,5 +1,7 @@
 use leptos::prelude::*;
 
+use crate::components::footer::Footer;
+
 #[component]
 pub fn Landing() -> impl IntoView {
     view! {
@@ -268,47 +270,8 @@ pub fn Landing() -> impl IntoView {
                 </div>
             </section>
 
-            // ======================= FINAL CALL TO ACTION =======================
-            <section id="start" class="relative overflow-hidden px-4 pb-4 sm:px-6 sm:pb-6 bg-surface-800">
-                <div class="relative overflow-hidden max-w-6xl mx-auto rounded-3xl sm:rounded-4xl border border-violet-900/20 px-5 py-10 sm:px-8 sm:py-14 md:p-14 text-white shadow-[0_1.5rem_4rem_rgba(37,16,79,0.22)] bg-[radial-gradient(circle_at_top,rgba(255,255,255,0.16),transparent_28%),linear-gradient(135deg,#23104a_0%,#31105d_48%,#24103f_100%)]">
-                    <div class="pointer-events-none absolute right-0 top-0 h-full w-full bg-[radial-gradient(circle_at_85%_25%,rgba(255,219,137,0.12),transparent_18%),radial-gradient(circle_at_18%_18%,rgba(255,255,255,0.12),transparent_14%)]"></div>
-                    <div class="pointer-events-none absolute inset-x-0 bottom-0 h-12 opacity-30 mix-blend-soft-light">
-                        <svg
-                            viewBox="0 0 400 50"
-                            preserveAspectRatio="xMidYMax slice"
-                            class="w-full h-full fill-white"
-                        >
-                            <path d="M0,50 L0,40 L20,40 L20,32 L25,28 L30,32 L30,40 L50,40 L50,50 Z M70,50 L70,35 L80,35 L80,22 L90,12 L100,22 L100,35 L110,35 L110,50 Z M130,50 L130,42 L140,42 L140,38 L145,34 L150,38 L150,42 L160,42 L160,50 Z M180,50 L180,30 L190,30 L190,18 Q205,2 220,18 L220,30 L230,30 L230,50 Z M200,50 L200,38 Q200,30 210,30 Q220,30 220,38 L220,50 Z M250,50 L250,42 L260,42 L260,36 L265,32 L270,36 L270,42 L280,42 L280,50 Z M300,50 L300,35 L310,35 L310,26 L320,18 L330,26 L330,35 L340,35 L340,50 Z M360,50 L360,44 L370,44 L370,48 L380,48 L380,50 Z M385,50 L385,46 L395,46 L395,50 Z" />
-                        </svg>
-                    </div>
-
-                    <div class="relative">
-                        <span class="inline-flex items-center rounded-lg border border-white/15 bg-white/10 px-4 py-2 text-sm font-medium text-sky-50">
-                            "For mosque admins"
-                        </span>
-                        <h2 class="mt-5 text-3xl sm:text-4xl xl:text-5xl font-bold tracking-tight leading-tight text-white">
-                            "Run your mosque on Merzah."
-                        </h2>
-                        <p class="mt-5 text-base sm:text-lg leading-relaxed text-sky-100/75 max-w-2xl">
-                            "Become admin for your mosque: keep Adhan and Iqamah times updated, list your imam and muazzin, and publish events with RSVPs, all in one place."
-                        </p>
-                        <div class="mt-9 flex w-full flex-col items-stretch gap-4 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
-                            <a
-                                href="#start"
-                                class="inline-flex w-full items-center justify-center px-6 py-4 sm:w-auto sm:px-8 rounded-xl font-bold transition hover:brightness-105 text-center text-[15px] sm:text-base bg-[#fde68a] text-[#23104a]"
-                            >
-                                "Become a mosque admin " <span class="ml-2" aria-hidden="true">"→"</span>
-                            </a>
-                            <a
-                                href="#community"
-                                class="inline-flex w-full items-center justify-center px-6 py-3.5 sm:w-auto sm:px-7 rounded-xl border border-white/15 bg-white/10 text-white text-sm font-bold transition hover:bg-white/15"
-                            >
-                                "See how it works"
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </section>
+            // ============================ FOOTER ============================
+            <Footer/>
         </div>
     }
 }
