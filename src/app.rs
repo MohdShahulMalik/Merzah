@@ -1,5 +1,5 @@
 use leptos::{logging, prelude::*};
-use leptos_meta::{Script, Stylesheet, Title, provide_meta_context};
+use leptos_meta::{Stylesheet, Title, provide_meta_context};
 use leptos_router::{
     WildcardSegment,
     components::{ParentRoute, ProtectedRoute, Route, Router, Routes},
