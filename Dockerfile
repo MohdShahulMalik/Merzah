@@ -8,6 +8,10 @@ FROM oven/bun:1-debian AS css
 WORKDIR /app
 COPY package.json bun.lock postcss.config.js ./
 COPY style ./style
+# Tailwind v4 scans source files for class names (@source in style/main.css).
+# Without src/ here the Docker build generates almost no utilities, while
+# local builds (full checkout) work fine — production CSS ends up near-empty.
+COPY src ./src
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile \
     && bun run build:css

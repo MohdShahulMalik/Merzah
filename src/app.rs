@@ -88,7 +88,6 @@ pub fn App() -> impl IntoView {
     });
 
     view! {
-        <Script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"/>
 
         // injects a stylesheet into the document <head>
         // id=leptos means cargo-leptos will hot-reload this stylesheet

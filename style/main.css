@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Explicitly scan the Rust sources for utility classes. Don't rely on
+   Tailwind's automatic detection alone: it only works when the full
+   checkout is present, which the Docker CSS stage does not have by default. */
+@source "../src";
+
 /* body { */
 /* font-family: sans-serif; */
 /* text-align: center; */
