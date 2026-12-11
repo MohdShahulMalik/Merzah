@@ -1,5 +1,5 @@
 use leptos::{logging, prelude::*};
-use leptos_meta::{Stylesheet, Title, provide_meta_context};
+use leptos_meta::{Link, Stylesheet, Title, provide_meta_context};
 use leptos_router::{
     WildcardSegment,
     components::{ParentRoute, ProtectedRoute, Route, Router, Routes},
@@ -96,6 +96,10 @@ pub fn App() -> impl IntoView {
 
         // sets the document title
         <Title text="Merzah"/>
+
+        // sets the tab icon; without this Chrome only implicitly requests
+        // /favicon.ico, which it may not retry in production
+        <Link rel="icon" href="/favicon.ico" type_="image/x-icon"/>
 
         <Router>
             <main>
