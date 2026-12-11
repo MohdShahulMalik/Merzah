@@ -86,12 +86,13 @@ strip = true
 # Defines a size-optimized profile for the WASM bundle in release mode.
 # Deliberately not the slowest settings. opt-level 'z' + full LTO +
 # codegen-units = 1 made the wasm build take many extra minutes on a small
-# builder for a modest size win. 's' + thin LTO keeps most of the size
-# benefit and builds several times faster.
+# builder for a modest size win. No Rust LTO at all now: cargo-leptos runs
+# wasm-opt -Oz after linking, which does the size optimization in seconds
+# compared to minutes of LTO codegen on every crate.
 [profile.wasm-release]
 inherits = "release"
 opt-level = 's'
-lto = "thin"
+lto = false
 codegen-units = 16
 #Skips unwinding for smaller binary size and compatibility with wasm environment
 panic = "abort"

@@ -20,13 +20,15 @@ Merzah is a Leptos SSR app on actix-web. It builds into a single binary
   didn't; added the same attribute there. Required for any release build.
 - `reqwest` uses rustls (`rustls-tls-webpki-roots`), so no OpenSSL is compiled
   at build time and no `libssl3` is needed at runtime.
-- Build time: the wasm profile uses `opt-level = 's'` with thin LTO instead
-  of `'z'` with full LTO and one codegen unit, the server binary is stripped,
-  and the Dockerfile puts the cargo registry and `target/` on BuildKit cache
-  mounts. Cache mount contents are copied to `/out` in the same `RUN` because
-  later stages cannot copy out of a cache mount. These changes target the
-  30 minute Hostless limit that the first build hit, most of it dependency
-  compilation plus about 6 minutes exporting multi-GB target layers.
+- Build time: the wasm profile uses `opt-level = 's'` with no LTO (cargo-leptos
+  runs wasm-opt -Oz afterwards, which does the size work much faster), the
+  server binary is stripped, wasm-bindgen and wasm-opt are preinstalled in
+  their own layer instead of being downloaded mid-build, and the server and
+  frontend build in parallel with separate `CARGO_TARGET_DIR`s. The Dockerfile
+  also puts the cargo registry and target dirs on BuildKit cache mounts, and
+  copies artifacts to `/out` in the same `RUN` because later stages cannot
+  copy out of a cache mount. The parallel build and preinstalls matter most
+  when the Hostless cache is cold, which is when builds timed out.
 - `Cargo.lock` was gitignored. It is an executable, not a library; the lock is
   now tracked so builds are reproducible. If you'd rather not commit it, say so.
 - Nothing in the app reads `.env` at build time; `dotenv()` is optional at
