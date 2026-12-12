@@ -7,14 +7,14 @@
 FROM oven/bun:1-debian AS css
 WORKDIR /app
 COPY package.json bun.lock postcss.config.js ./
+RUN --mount=type=cache,target=/root/.bun/install/cache \
+    bun install --frozen-lockfile
 COPY style ./style
 # Tailwind v4 scans source files for class names (@source in style/main.css).
 # Without src/ here the Docker build generates almost no utilities, while
 # local builds (full checkout) work fine — production CSS ends up near-empty.
 COPY src ./src
-RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun install --frozen-lockfile \
-    && bun run build:css
+RUN bun run build:css
 
 # ---------- Rust build stage ----------
 FROM rust:1-bookworm AS build
@@ -52,7 +52,8 @@ RUN ok=0; \
     test $ok -eq 1 \
     && tar -xzf /tmp/wasm-bindgen.tar.gz -C /tmp \
     && install -m 0755 "/tmp/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl/wasm-bindgen" /usr/local/bin/wasm-bindgen \
-    && wasm-bindgen --version
+    && wasm-bindgen --version \
+    && rm -rf /tmp/wasm-bindgen.tar.gz "/tmp/wasm-bindgen-${WASM_BINDGEN_VERSION}-x86_64-unknown-linux-musl"
 RUN ok=0; \
     for i in 1 2 3 4 5; do \
         if curl -LsSf --connect-timeout 30 -C - -o /tmp/binaryen.tar.gz \
@@ -62,7 +63,8 @@ RUN ok=0; \
     test $ok -eq 1 \
     && tar -xzf /tmp/binaryen.tar.gz -C /tmp \
     && install -m 0755 "/tmp/binaryen-version_${BINARYEN_VERSION}/bin/wasm-opt" /usr/local/bin/wasm-opt \
-    && wasm-opt --version
+    && wasm-opt --version \
+    && rm -rf /tmp/binaryen.tar.gz "/tmp/binaryen-version_${BINARYEN_VERSION}"
 
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
@@ -70,39 +72,60 @@ COPY src ./src
 COPY assets ./assets
 COPY --from=css /app/style/output ./style/output
 
-# Cache mounts keep the cargo registry and the target dirs out of the image
-# layers. On a builder with a persistent cache (Hostless imports and exports
-# one) repeat builds reuse already compiled dependencies instead of
-# recompiling all ~600 crates because one source file changed. It also stops
-# multi-GB target layers being written out on every build, which alone took
-# about 6 minutes in the failed 30 minute build.
-# Artifacts are copied to /out inside the same RUN because cache mount
-# contents do not become part of a layer for later stages to copy from.
-#
-# Server and frontend build at the same time. cargo-leptos builds them one
-# after the other, so the server sat idle while wasm compiled and the other
-# way round. Separate CARGO_TARGET_DIR values give each cargo invocation its
-# own target lock, so neither blocks the other. cargo-leptos puts the wasm
-# build in /app/target/front and the site in /app/target/site; the server
-# binary lands in /app/target-server/release. Jobs are split across the two
-# builds so together they use roughly nproc rustc processes, not twice that.
+# Cache mounts keep the registry and target directories out of image layers.
+# They help repeat builds when the builder retains them, but a cold build
+# must also fit the time limit. Copy the finished artifacts out of the mounts.
+# Hostless imposes CPU quotas; nproc on Bookworm can report the larger host
+# CPU count. Respect the cgroup quota; default to at most two jobs in case
+# a parent quota is hidden by the builder. An explicit build arg can override.
+ARG BUILD_JOBS=auto
+# Optimize the server for compile time on low-CPU builders. This is scoped to
+# the Docker server build: local release and the size-focused WASM profile
+# are unchanged. Use --build-arg SERVER_OPT_LEVEL=3 for maximum optimization.
+ARG SERVER_OPT_LEVEL=1
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/app/target \
-    --mount=type=cache,target=/app/target-server \
-    JOBS=$(nproc); JOBS=$((JOBS / 2)); if [ $JOBS -lt 1 ]; then JOBS=1; fi; \
-    CARGO_BUILD_JOBS=$JOBS CARGO_TARGET_DIR=/app/target-server cargo leptos build --release --server-only > /tmp/server-build.log 2>&1 & \
-    SERVER_PID=$!; \
-    CARGO_BUILD_JOBS=$JOBS cargo leptos build --release --frontend-only; \
-    FRONT_STATUS=$?; \
-    wait $SERVER_PID; \
-    SERVER_STATUS=$?; \
-    if [ $FRONT_STATUS -ne 0 ]; then echo "--- server build log tail ---"; tail -n 50 /tmp/server-build.log; exit $FRONT_STATUS; fi; \
-    if [ $SERVER_STATUS -ne 0 ]; then echo "--- server build log tail ---"; tail -n 50 /tmp/server-build.log; exit $SERVER_STATUS; fi; \
-    echo "--- server build tail ---"; tail -n 5 /tmp/server-build.log; \
-    mkdir -p /out \
-    && cp /app/target-server/release/merzah /out/merzah \
-    && cp -a target/site /out/site
+    --mount=type=cache,target=/app/target-server <<'BUILD'
+set -eu
+jobs="$BUILD_JOBS"
+if [ "$jobs" = auto ]; then
+    jobs=$(nproc)
+    [ "$jobs" -le 2 ] || jobs=2
+    quota=-1
+    period=1
+    if [ -r /sys/fs/cgroup/cpu.max ]; then
+        read -r quota period < /sys/fs/cgroup/cpu.max
+    else
+        for cpu_dir in /sys/fs/cgroup/cpu /sys/fs/cgroup/cpu,cpuacct; do
+            if [ -r "$cpu_dir/cpu.cfs_quota_us" ]; then
+                quota=$(cat "$cpu_dir/cpu.cfs_quota_us")
+                period=$(cat "$cpu_dir/cpu.cfs_period_us")
+                break
+            fi
+        done
+    fi
+    if [ "$quota" != max ] && [ "$quota" -gt 0 ] && [ "$period" -gt 0 ]; then
+        limit=$((quota / period))
+        [ "$limit" -ge 1 ] || limit=1
+        [ "$jobs" -le "$limit" ] || jobs=$limit
+    fi
+fi
+case "$jobs" in
+    ''|*[!0-9]*|0) echo "BUILD_JOBS must be auto or a positive integer" >&2; exit 1 ;;
+esac
+export CARGO_BUILD_JOBS="$jobs" BINARYEN_CORES="$jobs"
+echo "Building with $CARGO_BUILD_JOBS cargo job(s); server opt-level=$SERVER_OPT_LEVEL"
+# Run phases sequentially so each can use the available cores without
+# competing with another compiler/linker for the limited memory. Keep both
+# logs visible; fail immediately rather than waiting for the other phase.
+CARGO_PROFILE_RELEASE_OPT_LEVEL="$SERVER_OPT_LEVEL" CARGO_TARGET_DIR=/app/target-server \
+    cargo leptos build --release --cargo-locked --server-only
+cargo leptos build --release --cargo-locked --frontend-only
+mkdir -p /out
+cp /app/target-server/release/merzah /out/merzah
+cp -a target/site /out/site
+BUILD
 
 # ---------- Runtime stage ----------
 FROM debian:bookworm-slim

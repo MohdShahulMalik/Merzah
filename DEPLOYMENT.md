@@ -20,15 +20,18 @@ Merzah is a Leptos SSR app on actix-web. It builds into a single binary
   didn't; added the same attribute there. Required for any release build.
 - `reqwest` uses rustls (`rustls-tls-webpki-roots`), so no OpenSSL is compiled
   at build time and no `libssl3` is needed at runtime.
-- Build time: the wasm profile uses `opt-level = 's'` with no LTO (cargo-leptos
-  runs wasm-opt -Oz afterwards, which does the size work much faster), the
-  server binary is stripped, wasm-bindgen and wasm-opt are preinstalled in
-  their own layer instead of being downloaded mid-build, and the server and
-  frontend build in parallel with separate `CARGO_TARGET_DIR`s. The Dockerfile
-  also puts the cargo registry and target dirs on BuildKit cache mounts, and
-  copies artifacts to `/out` in the same `RUN` because later stages cannot
-  copy out of a cache mount. The parallel build and preinstalls matter most
-  when the Hostless cache is cold, which is when builds timed out.
+- Build time: the Docker build uses a lighter server release optimization
+  level (1 rather than 3), disables unused SurrealDB parser and Leptos hook
+  features, and uses the CPU quota to size Cargo's jobs (at most two by
+  default). Server and frontend
+  phases run sequentially to avoid competing for scarce CPU and memory;
+  both logs remain visible in Hostless. The WASM size-optimized profile and
+  wasm-opt -Oz are retained. The build uses the committed Cargo lockfile.
+  Cargo target/registry cache mounts help repeat builds, but cache contents
+  may be absent on a fresh builder. Bun dependency installation is cached
+  separately from source changes. To tune another Docker host, pass
+  `--build-arg BUILD_JOBS=2` or `--build-arg SERVER_OPT_LEVEL=3` (the latter
+  trades longer build time for server runtime optimization).
 - `Cargo.lock` was gitignored. It is an executable, not a library; the lock is
   now tracked so builds are reproducible. If you'd rather not commit it, say so.
 - Nothing in the app reads `.env` at build time; `dotenv()` is optional at
