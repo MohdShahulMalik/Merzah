@@ -4,6 +4,7 @@
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
     use actix_files::Files;
+    use actix_web::dev::Service;
     use actix_web::*;
     use leptos::config::get_configuration;
     use leptos::prelude::*;
@@ -40,6 +41,24 @@ async fn main() -> std::io::Result<()> {
         println!("listening on http://{}", &addr);
 
         App::new()
+            // Assets are served under versioned filenames (e.g. logo.webp);
+            // cache them immutably so repeat visits never refetch them.
+            .wrap_fn(|req, srv| {
+                let is_asset = req.path().starts_with("/assets/");
+                let fut = srv.call(req);
+                async move {
+                    let mut res = fut.await?;
+                    if is_asset {
+                        res.headers_mut().insert(
+                            actix_web::http::header::CACHE_CONTROL,
+                            actix_web::http::header::HeaderValue::from_static(
+                                "public, max-age=31536000, immutable",
+                            ),
+                        );
+                    }
+                    Ok(res)
+                }
+            })
             // serve JS/WASM/CSS from `pkg`
             .service(Files::new("/pkg", format!("{site_root}/pkg")))
             // serve other assets from the `assets` directory

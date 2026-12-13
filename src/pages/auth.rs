@@ -134,10 +134,10 @@ pub fn Register() -> impl IntoView {
             <section class="hidden min-w-0 content-center gap-10 lg:grid xl:gap-16">
 
                 <div class = "flex gap-2">
-                    <img class = "w-auto h-16 rounded-full" src = "/assets/logo.png" />
+                    <img class = "w-auto h-16 rounded-full" src = "/assets/logo.webp" />
 
                     <div class = "w-full min-w-0">
-                        <img class = "w-auto h-12 max-w-full" src="/assets/logo-text.png" alt="Merzah <logo>" />
+                        <img class = "w-auto h-12 max-w-full" src="/assets/logo-text.webp" alt="Merzah <logo>" />
                         <span class = "text-foreground-600">Your Mosque, Your Community</span>
                     </div>
 
@@ -158,10 +158,10 @@ pub fn Register() -> impl IntoView {
             <section class = "bg-surface-700 static w-full max-w-md justify-self-center rounded-3xl px-6 py-8 text-foreground-900 sm:px-10 lg:justify-self-end lg:mr-8 xl:mr-16">
 
                 <div class = "gap-2 mb-4 hidden min-w-0 max-[863px]:flex w-full">
-                    <img class = "w-auto h-10 rounded-full" src = "/assets/logo.png" />
+                    <img class = "w-auto h-10 rounded-full" src = "/assets/logo.webp" />
 
                     <div class = "w-full min-w-0">
-                        <img class = "w-auto h-6 max-w-full" src="/assets/logo-text.png" alt="Merzah <logo>" />
+                        <img class = "w-auto h-6 max-w-full" src="/assets/logo-text.webp" alt="Merzah <logo>" />
                         <span class = "text-foreground-600 text-[0.85rem]">Your Mosque, Your Community</span>
                     </div>
 
@@ -391,10 +391,10 @@ pub fn Login() -> impl IntoView {
             <section class="hidden min-w-0 content-center gap-10 lg:grid xl:gap-16">
 
                 <div class = "flex gap-2">
-                    <img class = "w-auto h-16 rounded-full" src = "/assets/logo.png" />
+                    <img class = "w-auto h-16 rounded-full" src = "/assets/logo.webp" />
 
                     <div class = "w-full min-w-0">
-                        <img class = "w-auto h-12 max-w-full" src="/assets/logo-text.png" alt="Merzah <logo>" />
+                        <img class = "w-auto h-12 max-w-full" src="/assets/logo-text.webp" alt="Merzah <logo>" />
                         <span class = "text-foreground-600">Your Mosque, Your Community</span>
                     </div>
 
@@ -415,10 +415,10 @@ pub fn Login() -> impl IntoView {
             <section class = "bg-surface-700 static w-full max-w-md justify-self-center rounded-3xl px-6 py-8 text-foreground-900 sm:px-10 lg:justify-self-end lg:mr-8 xl:mr-16">
 
                 <div class = "gap-2 mb-4 hidden max-[863px]:flex w-full min-w-0">
-                    <img class = "w-auto h-10 rounded-full" src = "/assets/logo.png" />
+                    <img class = "w-auto h-10 rounded-full" src = "/assets/logo.webp" />
 
                     <div class = "w-full min-w-0">
-                        <img class = "w-auto h-6 max-w-full" src="/assets/logo-text.png" alt="Merzah <logo>" />
+                        <img class = "w-auto h-6 max-w-full" src="/assets/logo-text.webp" alt="Merzah <logo>" />
                         <span class = "text-foreground-600 text-[0.85rem]">Your Mosque, Your Community</span>
                     </div>
 

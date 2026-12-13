@@ -13,8 +13,8 @@ pub fn Nav() -> impl IntoView {
     view! {
         <nav class = "fixed bottom-0 right-0 left-0 border-t border-stroke-muted bg-surface-700 shadow-lg lg:sticky lg:top-0 lg:flex lg:text-left lg:w-64 lg:shrink-0 lg:h-screen lg:flex-col lg:self-start lg:border-t-0 lg:border-r lg:py-6 lg:px-4 lg:shadow-md z-10">
             <div class="gap-2 mb-4 hidden lg:flex lg:pl-4 lg:p-3 lg:items-center lg:mb-6">
-                <img class="w-auto h-10 rounded-full" src="/assets/logo.png" />
-                <img class="w-auto h-8" src="/assets/logo-text.png" alt="Merzah <logo>" />
+                <img class="w-auto h-10 rounded-full" src="/assets/logo.webp" />
+                <img class="w-auto h-8" src="/assets/logo-text.webp" alt="Merzah <logo>" />
             </div>
 
             <ul class="flex min-w-0 justify-around text-foreground p-2 sm:gap-1 lg:flex-col lg:items-start lg:gap-2 lg:w-full lg:p-0">
