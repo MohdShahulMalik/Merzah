@@ -2,7 +2,6 @@ use chrono::Datelike;
 use leptos::IntoView;
 use leptos::prelude::*;
 use leptos::reactive::spawn_local;
-use reactive_stores::OptionStoreExt;
 use reactive_stores::Store;
 
 use crate::app::AppState;
@@ -12,34 +11,15 @@ use crate::components::filters::{FilterGroup, FilterOption, Filters, default_sel
 use crate::components::icons::SearchXIcon;
 use crate::components::sections::AllEventsSection;
 use crate::components::sections::FeaturedEventsSection;
+use crate::components::sections::events::featured_events_section::FEATURED_COUNT;
 use crate::models::event_page_item::EventPageItem;
-use crate::server_functions::events::fetch_users_favorite_mosques_events;
+use crate::models::events::PersonalEvent;
 use crate::utils::geocode::reverse_geocode;
 
 #[component]
 pub fn Events() -> impl IntoView {
     let app_state = expect_context::<Store<AppState>>();
-    let user_pos = move || {
-        app_state
-            .coords()
-            .map(|coords| coords.read().as_lat_lon())
-    };
-
-    let events = Resource::new(
-        user_pos,
-        move |pos: Option<(f64, f64)>| async move {
-            let (lat, lon) = match pos {
-                Some((lat, lon)) => (Some(lat), Some(lon)),
-                None => (None, None),
-            };
-
-            fetch_users_favorite_mosques_events(lat, lon)
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .unwrap_or_default()
-        },
-    );
+    let events = expect_context::<Resource<Vec<PersonalEvent>>>();
 
     // Reverse geocodes the user's coordinates into a short
     // "City, ST" label. Falls back to "--, --" until the browser shares
@@ -115,44 +95,44 @@ pub fn Events() -> impl IntoView {
         let now = chrono::Local::now();
         let today = now.date_naive();
 
-        events
-            .get()
-            .unwrap_or_default()
-            .iter()
-            .filter(|personal| {
-                let event = &personal.event;
-                let mosque_name = event.mosque_name.clone().unwrap_or_default();
-                let category_label = format!("{:?}", event.category);
-                let local_date = event.date.with_timezone(&chrono::Local).date_naive();
-                let local_now = event.date.with_timezone(&chrono::Local);
+        events.with(|events| {
+            events.as_deref().unwrap_or_default()
+                .iter()
+                .filter(|personal| {
+                    let event = &personal.event;
+                    let mosque_name = event.mosque_name.clone().unwrap_or_default();
+                    let category_label = format!("{:?}", event.category);
+                    let local_date = event.date.with_timezone(&chrono::Local).date_naive();
+                    let local_now = event.date.with_timezone(&chrono::Local);
 
-                let matches_query = query.is_empty()
-                    || event.title.to_lowercase().contains(&query)
-                    || event.description.to_lowercase().contains(&query)
-                    || mosque_name.to_lowercase().contains(&query)
-                    || category_label.to_lowercase().contains(&query);
-                let matches_category = category == default_category
-                    || category_label.eq_ignore_ascii_case(&category)
-                    || format!("{} {}", event.title, event.description)
-                        .to_lowercase()
-                        .contains(&category.to_lowercase());
-                let matches_time = !time_constrained
-                    || match time.as_str() {
-                        "Today" => local_date == today,
-                        "This Week" => {
-                            local_date >= today && local_date <= today + chrono::Duration::days(6)
-                        }
-                        "This Month" => {
-                            local_date.year() == today.year() && local_date.month() == today.month()
-                        }
-                        "Upcoming" => local_now >= now,
-                        _ => true,
-                    };
+                    let matches_query = query.is_empty()
+                        || event.title.to_lowercase().contains(&query)
+                        || event.description.to_lowercase().contains(&query)
+                        || mosque_name.to_lowercase().contains(&query)
+                        || category_label.to_lowercase().contains(&query);
+                    let matches_category = category == default_category
+                        || category_label.eq_ignore_ascii_case(&category)
+                        || format!("{} {}", event.title, event.description)
+                            .to_lowercase()
+                            .contains(&category.to_lowercase());
+                    let matches_time = !time_constrained
+                        || match time.as_str() {
+                            "Today" => local_date == today,
+                            "This Week" => {
+                                local_date >= today && local_date <= today + chrono::Duration::days(6)
+                            }
+                            "This Month" => {
+                                local_date.year() == today.year() && local_date.month() == today.month()
+                            }
+                            "Upcoming" => local_now >= now,
+                            _ => true,
+                        };
 
-                matches_query && matches_category && matches_time
-            })
-            .map(EventPageItem::from_personal)
-            .collect()
+                    matches_query && matches_category && matches_time
+                })
+                .map(EventPageItem::from_personal)
+                .collect()
+        })
     };
 
     view! {
@@ -245,12 +225,12 @@ pub fn Events() -> impl IntoView {
                                     <p class="text-sm text-foreground-600">"Loading featured events…"</p>
                                 }>
                                     {move || {
-                                        let items = events
-                                            .get()
-                                            .unwrap_or_default()
-                                            .iter()
-                                            .map(EventPageItem::from_personal)
-                                            .collect::<Vec<_>>();
+                                        let items = events.with(|rows| {
+                                            rows.as_deref().unwrap_or_default().iter()
+                                                .take(FEATURED_COUNT)
+                                                .map(EventPageItem::from_personal)
+                                                .collect::<Vec<_>>()
+                                        });
                                         view! { <FeaturedEventsSection events=items /> }
                                     }}
                                 </Suspense>
@@ -263,12 +243,11 @@ pub fn Events() -> impl IntoView {
                                     <p class="text-sm text-foreground-600">"Loading events…"</p>
                                 }>
                                     {move || {
-                                        let items = events
-                                            .get()
-                                            .unwrap_or_default()
-                                            .iter()
-                                            .map(EventPageItem::from_personal)
-                                            .collect::<Vec<_>>();
+                                        let items = events.with(|rows| {
+                                            rows.as_deref().unwrap_or_default().iter()
+                                                .map(EventPageItem::from_personal)
+                                                .collect::<Vec<_>>()
+                                        });
                                         view! { <AllEventsSection events=items /> }
                                     }}
                                 </Suspense>

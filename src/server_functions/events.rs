@@ -1,7 +1,4 @@
 #[cfg(feature = "ssr")]
-use std::collections::HashSet;
-
-#[cfg(feature = "ssr")]
 use garde::Validate;
 use leptos::{
     prelude::ServerFnError,
@@ -17,7 +14,7 @@ use tracing::{error, info};
 use crate::models::events::EventSummary;
 #[cfg(feature = "ssr")]
 use crate::models::events::{
-    Event, EventRecord, FavoriteAndNearbyEventsQueryResult, UpdatedEventRecord,
+    Event, EventRecord, UpdatedEventRecord,
 };
 use crate::models::{
     api_responses::ApiResponse,
@@ -233,153 +230,39 @@ pub async fn fetch_users_favorite_mosques_events(
     };
     let responder = ServerResponse::new(response_options);
 
-    let has_coords = lat.is_some() && lon.is_some();
     let point = lat.zip(lon).map(|(lat, lon)| Geometry::Point((lon, lat).into()));
-
-    // Favorite-mosque events (and RSVPs) are always fetched; nearby events are
-    // only fetched when the user's coordinates are available.
-    let events_and_rsvp_query = if has_coords {
-        r#"
-        BEGIN TRANSACTION;
-        LET $favorite_events = (
-            SELECT VALUE {
-                id: type::string(id),
-                title: title,
-                description: description,
-                category: category,
-                date: type::string(date),
-                speaker: speaker,
-                mosque_name: mosque.name
-            }
-            FROM $user_id->favorited->mosques->hosts->events
-        );
-
-        LET $attending_events = (
-            SELECT VALUE type::string(out)
-            FROM attending
-            WHERE in = $user_id
-        );
-
-        LET $nearby_mosques = (
-            SELECT VALUE id
-            FROM mosques
-            WHERE geo::distance(location, $point) < $radius
-        );
-
-        LET $nearby_events = (
-            SELECT VALUE {
-                id: type::string(id),
-                title: title,
-                description: description,
-                category: category,
-                date: type::string(date),
-                speaker: speaker,
-                mosque_name: mosque.name
-            }
-            FROM events
-            WHERE mosque IN $nearby_mosques
-        );
-        COMMIT TRANSACTION;
-
-        RETURN {
-            favorite_events: $favorite_events,
-            attending_events: $attending_events,
-            nearby_events: $nearby_events
+    // Resolve membership before projecting descriptions and mosque names. An
+    // event at a nearby favorite is fetched once, with favorites listed first.
+    let query = r#"
+        LET $favorites = (SELECT VALUE id FROM $user_id->favorited->mosques->hosts->events);
+        LET $attending = (SELECT VALUE out FROM attending WHERE in = $user_id);
+        LET $nearby = IF $point = NONE { [] } ELSE {
+            SELECT VALUE id FROM events WHERE mosque IN (
+                SELECT VALUE id FROM mosques WHERE geo::distance(location, $point) < 5000
+            )
         };
-    "#
-    } else {
-        r#"
-        BEGIN TRANSACTION;
-        LET $favorite_events = (
-            SELECT VALUE {
-                id: type::string(id),
-                title: title,
-                description: description,
-                category: category,
-                date: type::string(date),
-                speaker: speaker,
-                mosque_name: mosque.name
-            }
-            FROM $user_id->favorited->mosques->hosts->events
-        );
+        LET $ids = array::distinct(array::concat($favorites, $nearby));
+        SELECT {
+            id: type::string(id), title: title, description: description,
+            category: category, date: type::string(date), speaker: speaker,
+            mosque_name: mosque.name
+        } AS event, id IN $attending AS rsvp FROM $ids;
+    "#;
+    let events = db
+        .query(query)
+        .bind(("user_id", user.id))
+        .bind(("point", point))
+        .await
+        .and_then(|response| response.check())
+        .and_then(|mut response| response.take::<Vec<PersonalEvent>>(4));
 
-        LET $attending_events = (
-            SELECT VALUE type::string(out)
-            FROM attending
-            WHERE in = $user_id
-        );
-
-        LET $nearby_mosques = [];
-        LET $nearby_events = [];
-        COMMIT TRANSACTION;
-
-        RETURN {
-            favorite_events: $favorite_events,
-            attending_events: $attending_events,
-            nearby_events: $nearby_events
-        };
-    "#
-    };
-
-    let mut events_and_rsvp_query = db.query(events_and_rsvp_query);
-    events_and_rsvp_query = events_and_rsvp_query.bind(("user_id", user.id.clone()));
-
-    if let Some(point) = point {
-        events_and_rsvp_query = events_and_rsvp_query.bind(("point", point));
+    match events {
+        Ok(events) => Ok(responder.ok(events)),
+        Err(err) => {
+            error!(?err, "Failed to fetch favorite and nearby events");
+            Ok(responder.internal_server_error("Failed to fetch events".to_string()))
+        }
     }
-    events_and_rsvp_query = events_and_rsvp_query.bind(("radius", 5000_i64));
-
-    let mut db_response = match events_and_rsvp_query.await {
-        Ok(response) => response,
-        Err(err) => {
-            return Ok(responder.internal_server_error(format!("Some db error occured: {err}")));
-        }
-    };
-
-    db_response = match db_response.check() {
-        Ok(response) => response,
-        Err(err) => {
-            return Ok(responder.internal_server_error(format!(
-                "Some db error occured during the transaction: {err}"
-            )));
-        }
-    };
-
-    // Statement indices count BEGIN/COMMIT in SurrealDB 3, so the final
-    // `RETURN { ... }` is the last statement of the transaction.
-    let last_statement = db_response.num_statements() - 1;
-    let events_and_attendance =
-        match db_response.take::<Option<FavoriteAndNearbyEventsQueryResult>>(last_statement) {
-            Ok(Some(events_and_attendance)) => events_and_attendance,
-            Ok(None) => {
-                return Ok(responder.internal_server_error(
-                    "No event data was returned from the transaction".to_string(),
-                ));
-            }
-            Err(err) => {
-                return Ok(responder.internal_server_error(format!("Some db error occured: {err}")));
-            }
-        };
-
-    let rsvp_set: HashSet<String> = events_and_attendance.attending_events.into_iter().collect();
-    let mut seen_event_ids = HashSet::new();
-
-    let personal_events: Vec<PersonalEvent> = events_and_attendance
-        .favorite_events
-        .into_iter()
-        .chain(events_and_attendance.nearby_events)
-        .filter_map(|event| {
-            let event_id = event.id.clone();
-            if !seen_event_ids.insert(event_id.clone()) {
-                return None;
-            }
-
-            let is_attending = rsvp_set.contains(&event_id);
-            Some(PersonalEvent::new(event, is_attending))
-        })
-        .collect();
-
-    Ok(responder.ok(personal_events))
 }
 
 #[server(input = Json, output = Json, prefix = "/mosques/events", endpoint = "/fetch-mosque-events")]

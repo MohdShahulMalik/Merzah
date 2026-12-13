@@ -105,6 +105,43 @@ fn build_auth_delete(
     }
 }
 
+#[tokio::test]
+async fn home_and_events_stream_favorites_without_browser_location() {
+    let db = get_test_db().await;
+    let (user, session) = setup_user_and_session(&db).await;
+    let mosque = setup_mosque_at(&db, 0.0, 0.0, "Saved Mosque").await;
+    db.query("RELATE $user -> favorited -> $mosque")
+        .bind(("user", user.id.clone()))
+        .bind(("mosque", mosque.id.clone()))
+        .await
+        .expect("failed to favorite mosque")
+        .check()
+        .expect("favorite relation failed");
+    create_hosted_event(&db, &user.id, &mosque.id, "Evening gathering").await;
+    let addr = spawn_app(db);
+    let client = Client::new();
+
+    for page in ["home", "events"] {
+        let html = client
+            .get(format!("{addr}/{page}"))
+            .header("Cookie", format!("__Host-session={session}"))
+            .send()
+            .await
+            .expect("page request failed")
+            .error_for_status()
+            .expect("page returned an error")
+            .text()
+            .await
+            .expect("page stream failed");
+        assert!(html.contains(">Evening gathering<"),
+            "missing event on {page}: rendered section={}, event data={}, empty state={}",
+            html.contains("Upcoming Events") || html.contains("Featured Events"),
+            html.contains("Evening gathering"),
+            html.contains("events near you yet"));
+        assert!(html.contains("Saved Mosque"), "missing mosque on {page}");
+    }
+}
+
 async fn setup_user_and_session(
     db: &surrealdb::Surreal<surrealdb::engine::remote::ws::Client>,
 ) -> (User, String) {
@@ -160,6 +197,7 @@ async fn setup_mosque_at(
 
 async fn create_hosted_event(
     db: &surrealdb::Surreal<surrealdb::engine::remote::ws::Client>,
+    creator: &RecordId,
     mosque_id: &RecordId,
     title: &str,
 ) -> Event {
@@ -182,11 +220,14 @@ async fn create_hosted_event(
         .expect("Failed to create event")
         .expect("Not returned");
 
-    db.query("RELATE $mosque -> hosts -> $event")
+    db.query("RELATE $mosque -> hosts -> $event SET created_by = $creator")
+        .bind(("creator", creator.clone()))
         .bind(("mosque", mosque_id.clone()))
         .bind(("event", event.id.clone()))
         .await
-        .expect("Failed to create hosts relation");
+        .expect("Failed to create hosts relation")
+        .check()
+        .expect("Invalid hosts relation");
 
     event
 }
@@ -556,10 +597,10 @@ async fn test_fetch_users_favorite_mosques_events_includes_nearby_and_deduplicat
         .await
         .expect("Failed to favorite mosque");
 
-    let favorite_event = create_hosted_event(&db, &favorite_near_mosque.id, "Favorite Event").await;
+    let favorite_event = create_hosted_event(&db, &user.id, &favorite_near_mosque.id, "Favorite Event").await;
     let nearby_event =
-        create_hosted_event(&db, &nearby_non_favorite_mosque.id, "Nearby Event").await;
-    let far_event = create_hosted_event(&db, &far_mosque.id, "Far Event").await;
+        create_hosted_event(&db, &user.id, &nearby_non_favorite_mosque.id, "Nearby Event").await;
+    let far_event = create_hosted_event(&db, &user.id, &far_mosque.id, "Far Event").await;
 
     db.query("RELATE $user -> attending -> $event")
         .bind(("user", user.id.clone()))

@@ -2,6 +2,7 @@ use leptos::prelude::*;
 use leptos_router::components::A;
 
 use crate::components::icons::{MapPinIcon, MosqueIcon};
+use crate::utils::prayer::pad2;
 
 /// Placeholder shown on a mosque card when the mosque has no cover image.
 ///
@@ -88,9 +89,7 @@ pub fn NextPrayerReminderCard(
     mosque_name: String,
     prayer_name: String,
     iqamah_time: String,
-    hours_remaining: String,
-    minutes_remaining: String,
-    seconds_remaining: String,
+    remaining: ReadSignal<u64>,
 ) -> impl IntoView {
     view! {
         <section class="relative overflow-hidden rounded-2xl border border-violet-900/20 bg-[radial-gradient(circle_at_top,_rgba(255,255,255,0.16),_transparent_28%),linear-gradient(135deg,_#23104a_0%,_#31105d_48%,_#24103f_100%)] px-4 py-6 text-white shadow-[0_1.5rem_4rem_rgba(37,16,79,0.22)] sm:rounded-4xl sm:px-6 sm:py-7">
@@ -117,44 +116,46 @@ pub fn NextPrayerReminderCard(
             <div class="pointer-events-none absolute -left-12 top-10 h-36 w-36 rounded-full bg-sky-300/10 blur-3xl"></div>
             <div class="pointer-events-none absolute right-0 top-0 h-full w-full bg-[radial-gradient(circle_at_85%_25%,rgba(255,219,137,0.12),transparent_18%),radial-gradient(circle_at_18%_18%,rgba(255,255,255,0.12),transparent_14%)]"></div>
 
-            <div class="relative flex min-w-0 flex-col gap-6 sm:gap-8 md:flex-row md:items-center md:justify-between">
-                <div class="flex min-w-0 max-w-2xl items-center justify-start">
-                    <div class="mb-6 flex items-center gap-3 text-sky-100/85">
-                    </div>
-
-                    <div class="min-w-0 space-y-3">
-                        <div class="inline-flex max-w-full items-center rounded-xl border border-white/12 bg-white/10 px-4 py-2 text-sm font-medium text-sky-50 shadow-[0_0.5rem_1rem_rgba(11,6,27,0.18)]">
+            <div class="relative flex min-w-0 flex-col gap-4 md:flex-row md:items-center md:justify-between md:gap-8">
+                <div class="min-w-0 max-w-2xl space-y-3">
+                    <div class="flex min-w-0 flex-col items-center gap-1.5 md:items-start">
+                        <div class="inline-flex max-w-full items-center rounded-xl border border-white/12 bg-white/10 px-3 py-1.5 text-sm font-medium text-sky-50 shadow-[0_0.5rem_1rem_rgba(11,6,27,0.18)] md:px-4 md:py-2">
                             <span class="truncate">{mosque_name}</span>
                         </div>
+                        <div class="flex max-w-full items-center gap-1.5 text-xs text-sky-100/75 md:absolute md:bottom-4 md:left-1/2 md:-translate-x-1/2 md:text-[0.68rem] md:text-sky-100/60">
+                            <MapPinIcon class="h-3.5 w-3.5 shrink-0" />
+                            <span class="truncate">{location}</span>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 md:block md:space-y-3">
                         <h2 class="text-2xl font-bold tracking-tight text-white sm:text-[1.75rem] md:text-[2.5rem] lg:text-[3rem] [text-shadow:0_0_30px_rgba(200,160,20,0.5),0_0_60px_rgba(200,160,20,0.25)] text-balance break-words">
                             {prayer_name}
                         </h2>
-                        <p class="text-base text-sky-100/78 md:text-lg flex flex-wrap gap-1 items-center">
-                            <span class="text-[0.75rem] text-sky-100/55">"IQAMAH"</span>
+                        <p class="flex flex-col items-end text-base leading-tight md:flex-row md:items-center md:gap-1 md:text-lg">
+                            <span class="text-xs text-sky-100/75 md:text-sky-100/55">"IQAMAH"</span>
                             <span class="font-semibold text-sky-200">{iqamah_time}</span>
                         </p>
                     </div>
                 </div>
 
-                <div class="flex items-center gap-1.5 pb-1 text-[0.68rem] text-sky-100/60 md:absolute md:bottom-4 md:left-1/2 md:-translate-x-1/2 md:pb-0">
-                    <MapPinIcon class="h-3.5 w-3.5" />
-                    <span class="truncate">{location}</span>
-                </div>
-
                 <div class="grid shrink-0 grid-cols-3 gap-2 sm:gap-4">
                     {vec![
-                        (hours_remaining, "Hrs"),
-                        (minutes_remaining, "Min"),
-                        (seconds_remaining, "Sec"),
+                        (3600_u64, "Hrs"),
+                        (60, "Min"),
+                        (1, "Sec"),
                     ]
                     .into_iter()
-                    .map(|(value, label)| {
+                    .map(|(divisor, label)| {
+                        let value = move || {
+                            let units = remaining.get() / divisor;
+                            pad2(if divisor == 3600 { units } else { units % 60 })
+                        };
                         view! {
                             <div class="grid min-w-0 justify-items-center">
                                 <div class="w-full rounded-2xl border border-white/10 bg-slate-950/45 px-2 py-3 text-center shadow-[0_0.75rem_1.6rem_rgba(8,5,20,0.24)] backdrop-blur sm:rounded-[1.5rem] sm:px-4 sm:py-4">
-                                    <p class="text-2xl font-bold leading-none text-sky-100 sm:text-4xl">{value}</p>
+                                    <p class="text-3xl font-bold leading-none tabular-nums text-sky-100 sm:text-4xl">{value}</p>
                                 </div>
-                                <p class="mt-1 text-[0.6rem] font-bold uppercase tracking-[0.26em] text-sky-100/55">
+                                <p class="mt-1.5 text-[0.6875rem] font-bold uppercase tracking-[0.2em] text-sky-100/75 md:mt-1 md:text-[0.6rem] md:tracking-[0.26em] md:text-sky-100/55">
                                     {label}
                                 </p>
                             </div>
@@ -191,6 +192,8 @@ pub fn NearbyMosqueCard(
             <div class="relative h-32 overflow-hidden bg-[#c9cef3]">
                 <img
                     src=image_url
+                    loading="lazy"
+                    decoding="async"
                     alt=image_alt
                     class="h-full w-full object-cover [object-position:center_48%] transition-[object-position,filter] duration-700 ease-out group-hover:[object-position:center_56%] group-hover:[filter:sepia(0.08)_saturate(0.98)_contrast(1.02)]"
                 />
@@ -340,6 +343,8 @@ pub fn EducationalResourceCard(
             <div class="relative h-36 overflow-hidden bg-[#211f55]">
                 <img
                     src=image_url
+                    loading="lazy"
+                    decoding="async"
                     alt=image_alt
                     class="h-full w-full object-cover transition-[filter] duration-500 ease-out group-hover:[filter:brightness(0.76)_saturate(0.9)]"
                 />

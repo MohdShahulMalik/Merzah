@@ -235,14 +235,6 @@ impl PersonalEvent {
     }
 }
 
-#[cfg(feature = "ssr")]
-#[derive(Debug, Deserialize, Serialize, SurrealValue)]
-pub struct FavoriteAndNearbyEventsQueryResult {
-    pub favorite_events: Vec<EventDetails>,
-    pub attending_events: Vec<String>,
-    pub nearby_events: Vec<EventDetails>,
-}
-
 #[cfg_attr(feature = "ssr", derive(SurrealValue))]
 #[derive(Debug, Deserialize, Serialize)]
 pub struct EventSummary {

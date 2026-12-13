@@ -4,7 +4,7 @@ use leptos::prelude::*;
 use crate::components::cards::FeaturedEventCard;
 use crate::models::event_page_item::EventPageItem;
 
-const FEATURED_COUNT: usize = 2;
+pub(crate) const FEATURED_COUNT: usize = 2;
 
 #[component]
 pub fn FeaturedEventsSection(events: Vec<EventPageItem>) -> impl IntoView {

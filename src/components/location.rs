@@ -46,6 +46,12 @@ pub fn LocationProvider() -> impl IntoView {
         Effect::new(move |_| {
             if let Some(coords) = coords.get() {
                 let position = GeoPosition::new(coords.latitude(), coords.longitude());
+                // Ignore GPS jitter so a stationary device doesn't reload every list.
+                if app_state.coords().get_untracked()
+                    .is_some_and(|previous| previous.distance_km(&position) < 0.025)
+                {
+                    return;
+                }
                 app_state.coords().set(Some(position));
                 set_stored.set(Some(position));
             }

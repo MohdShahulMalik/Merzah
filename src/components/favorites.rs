@@ -9,13 +9,13 @@ use std::collections::HashSet;
 
 use leptos::prelude::*;
 
-use crate::models::api_responses::MixedMosqueResponse;
-use crate::server_functions::mosque::{add_favorite, get_favorite_mosque, remove_favorite};
+use crate::server_functions::mosque::{add_favorite, remove_favorite};
 
 /// Context holding the ids of the mosques the current user has favorited.
 #[derive(Clone, Copy)]
 pub struct FavoritesContext {
     favorite_ids: RwSignal<HashSet<String>>,
+    revision: RwSignal<u64>,
     /// The latest favorites failure, shown as a dismissible toast. Cleared
     /// on the next successful toggle.
     error: RwSignal<Option<String>>,
@@ -29,27 +29,15 @@ impl FavoritesContext {
         let favorite_ids = RwSignal::new(HashSet::new());
         let error = RwSignal::new(None);
 
-        // Load the user's favorites once, on the client. Unauthenticated
-        // users (or any failure) simply end up with an empty set.
-        Effect::new(move |_| {
-            leptos::task::spawn_local(async move {
-                let favorites = match get_favorite_mosque(None, None).await {
-                    Ok(response) => response.data.map(|mixed| match mixed {
-                        MixedMosqueResponse::SingleMosque(mosque) => vec![mosque.id],
-                        MixedMosqueResponse::MosquesVec(mosques) => {
-                            mosques.into_iter().map(|mosque| mosque.id).collect()
-                        }
-                    }),
-                    Err(_) => None,
-                };
+        Self { favorite_ids, error, revision: RwSignal::new(0) }
+    }
 
-                if let Some(ids) = favorites {
-                    favorite_ids.set(ids.into_iter().collect());
-                }
-            });
-        });
+    pub fn revision(&self) -> u64 {
+        self.revision.get()
+    }
 
-        Self { favorite_ids, error }
+    pub fn set_ids(&self, ids: HashSet<String>) {
+        self.favorite_ids.set(ids);
     }
 
     /// Reactively checks whether the mosque is favorited.
@@ -61,6 +49,7 @@ impl FavoritesContext {
     /// and reverting when the server request fails.
     pub fn toggle_favorite(&self, mosque_id: String) {
         let favorite_ids = self.favorite_ids;
+        let revision = self.revision;
         let error = self.error;
         let was_favorite = favorite_ids.get_untracked().contains(&mosque_id);
 
@@ -95,6 +84,7 @@ impl FavoritesContext {
                         )));
                     } else {
                         error.set(None);
+                        revision.update(|value| *value += 1);
                     }
                 }
                 Err(e) => {

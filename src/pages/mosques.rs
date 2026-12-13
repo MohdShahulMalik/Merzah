@@ -6,10 +6,8 @@ use reactive_stores::Store;
 use crate::app::AppState;
 use crate::app::AppStateStoreFields;
 use crate::components::modal::MosqueInfoDialog;
-use crate::models::api_responses::MixedMosqueResponse;
 use crate::models::api_responses::MosqueResponse;
 use crate::models::nearby_mosque::UNNAMED_MOSQUE_NAME;
-use crate::server_functions::mosque::fetch_mosques_for_location;
 use reactive_stores::OptionStoreExt;
 
 const DEFAULT_ZOOM: f64 = 14.0;
@@ -24,20 +22,7 @@ pub fn Mosques() -> impl IntoView {
             .map(|coords| coords.read().as_lat_lon())
     };
 
-    let mosques = Resource::new(user_pos, |pos: Option<(f64, f64)>| async move {
-        match pos {
-            Some((lat, lon)) => fetch_mosques_for_location(lat, lon, false)
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .map(|mixed| match mixed {
-                    MixedMosqueResponse::SingleMosque(mosque) => vec![mosque],
-                    MixedMosqueResponse::MosquesVec(mosques) => mosques,
-                })
-                .unwrap_or_default(),
-            None => Vec::new(),
-        }
-    });
+    let mosques = expect_context::<Resource<Option<Vec<MosqueResponse>>>>();
 
     let center = Memo::new(move |_| match user_pos() {
         Some((lat, lon)) => Position::new(lat, lon),
@@ -57,7 +42,7 @@ pub fn Mosques() -> impl IntoView {
                 <p class="text-sm text-foreground-400">
                     <Suspense fallback=move || view! { "…" }>
                         {move || {
-                            let count = mosques.get().map(|m| m.len()).unwrap_or(0);
+                            let count = mosques.with(|m| m.as_ref().and_then(Option::as_ref).map_or(0, Vec::len));
                             format!("{} mosques nearby", count)
                         }}
                     </Suspense>
@@ -120,6 +105,7 @@ pub fn Mosques() -> impl IntoView {
                                 {move || {
                                     mosques
                                         .get()
+                                        .flatten()
                                         .unwrap_or_default()
                                         .into_iter()
                                         .map(|mosque: MosqueResponse| {

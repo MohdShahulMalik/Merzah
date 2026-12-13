@@ -2,57 +2,53 @@ use crate::app::AppState;
 use crate::app::AppStateStoreFields;
 use crate::components::cards::NextPrayerReminderCard;
 use crate::components::cards::PrayerCard;
-use crate::models::api_responses::MixedMosqueResponse;
+use crate::components::favorites::use_favorites;
+use crate::models::api_responses::{MixedMosqueResponse, MosqueResponse};
+use crate::models::location::GeoPosition;
 use crate::models::prayer::NextPrayerCardData;
-use crate::server_functions::mosque::{fetch_mosques_for_location, get_favorite_mosque};
+use crate::server_functions::mosque::fetch_mosques_for_location;
 use crate::utils::prayer::format_iqamah;
 use crate::utils::prayer::next_prayer_card_data;
-use crate::utils::prayer::parse_prayer_time;use crate::utils::prayer::pad2;
+use crate::utils::prayer::parse_prayer_time;
 use chrono::Datelike;
 use chrono::Local;
 use chrono::Weekday;
 use leptos::IntoView;
 use leptos::prelude::*;
 use leptos_use::use_interval_fn;
-use reactive_stores::OptionStoreExt;
 use reactive_stores::Store;
 
 #[component]
 pub fn TopTwoDailyPrayersSections() -> impl IntoView {
     let app_state = expect_context::<Store<AppState>>();
-    let user_pos = move || app_state.coords().map(|coords| coords.read().as_lat_lon());
-
-    let mosque = Resource::new(user_pos, move |pos: Option<(f64, f64)>| async move {
-        match pos {
-            Some((lat, lon)) => {
-                let fav = get_favorite_mosque(Some(lat), Some(lon))
-                    .await
-                    .ok()
-                    .and_then(|res| res.data);
-
-                match fav {
-                    Some(MixedMosqueResponse::SingleMosque(mosque)) => Some(mosque),
-                    _ => fetch_mosques_for_location(lat, lon, true)
-                        .await
-                        .ok()
-                        .and_then(|res| res.data)
-                        .and_then(|mosques| match mosques {
-                            MixedMosqueResponse::SingleMosque(mosque) => Some(mosque),
-                            MixedMosqueResponse::MosquesVec(mosques) => mosques.into_iter().next(),
-                        }),
-                }
+    let nearby = expect_context::<Resource<Option<Vec<MosqueResponse>>>>();
+    let saved = expect_context::<Resource<Vec<MosqueResponse>>>();
+    let favorites = use_favorites();
+    let mosque = Resource::new(
+        move || (app_state.coords().get(), favorites.revision()),
+        move |(position, _)| async move {
+            let favorites = saved.await;
+            let Some(pos) = position else { return favorites.into_iter().next() };
+            let distance = |row: &MosqueResponse| {
+                pos.distance_km(&GeoPosition::new(row.location.0, row.location.1))
+            };
+            if let Some(favorite) = favorites.into_iter().min_by(|a, b| distance(a).total_cmp(&distance(b))) {
+                return Some(favorite);
             }
-
-            None => get_favorite_mosque(None, None)
+            if let Some(closest) = nearby.await.and_then(|rows| rows.into_iter().next()) {
+                return Some(closest);
+            }
+            // No mosque in the nearby radius. Fall back to the closest anywhere.
+            fetch_mosques_for_location(pos.latitude, pos.longitude, true)
                 .await
                 .ok()
                 .and_then(|res| res.data)
-                .and_then(|fav| match fav {
-                    MixedMosqueResponse::MosquesVec(mosques) => mosques.into_iter().next(),
-                    MixedMosqueResponse::SingleMosque(mosque) => Some(mosque),
-                }),
-        }
-    });
+                .and_then(|rows| match rows {
+                    MixedMosqueResponse::SingleMosque(row) => Some(row),
+                    MixedMosqueResponse::MosquesVec(rows) => rows.into_iter().next(),
+                })
+        },
+    );
 
     let (recompute, set_recompute) = signal(0_u32);
     let (remaining, set_remaining) = signal(0_u64);
@@ -113,10 +109,6 @@ pub fn TopTwoDailyPrayersSections() -> impl IntoView {
                 .as_ref()
                 .map(|card| card.iqamah_time.clone())
                 .unwrap_or_else(|| "—".to_string());
-            let left = remaining.get();
-            let hours = pad2(left / 3600);
-            let minutes = pad2((left % 3600) / 60);
-            let seconds = pad2(left % 60);
 
             let jamat_times = found
                 .as_ref()
@@ -185,9 +177,7 @@ pub fn TopTwoDailyPrayersSections() -> impl IntoView {
                     mosque_name=mosque_name
                     prayer_name=prayer_name.clone()
                     iqamah_time=iqamah_time
-                    hours_remaining=hours
-                    minutes_remaining=minutes
-                    seconds_remaining=seconds
+                    remaining=remaining
                 />
                 <div class="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6">
                     <PrayerCard

@@ -3,7 +3,6 @@ use chrono::Local;
 use chrono::Weekday;
 use leptos::IntoView;
 use leptos::prelude::*;
-use reactive_stores::OptionStoreExt;
 use reactive_stores::Store;
 
 use crate::app::AppState;
@@ -12,13 +11,10 @@ use crate::components::favorites::use_favorites;
 use crate::components::cards::NearbyMosqueCard;
 use crate::components::cards::DEFAULT_MOSQUE_IMAGE;
 use crate::components::modal::MosqueInfoDialog;
-use crate::models::api_responses::MixedMosqueResponse;
 use crate::models::api_responses::MosqueResponse;
 use crate::models::location::GeoPosition;
 use crate::models::nearby_mosque::NearbyMosqueCardItem;
 use crate::models::nearby_mosque::UNNAMED_MOSQUE_NAME;
-use crate::server_functions::mosque::fetch_mosques_for_location;
-use crate::server_functions::mosque::get_favorite_mosque;
 use crate::utils::prayer::format_iqamah;
 use crate::utils::prayer::next_jamat;
 
@@ -28,35 +24,10 @@ const PREVIEW_SIZE: usize = 5;
 pub fn NearbyMosquesSection() -> impl IntoView {
     let app_state = expect_context::<Store<AppState>>();
     let favorites = use_favorites();
-    let user_pos = move || {
-        app_state
-            .coords()
-            .map(|coords| coords.read().as_lat_lon())
-    };
-
+    let nearby = expect_context::<Resource<Option<Vec<MosqueResponse>>>>();
+    let saved = expect_context::<Resource<Vec<MosqueResponse>>>();
     let dialog_open = RwSignal::new(false);
     let selected_mosque = RwSignal::new(None::<MosqueResponse>);
-
-    let mosques = Resource::new(user_pos, move |pos: Option<(f64, f64)>| async move {
-        match pos {
-            Some((lat, lon)) => fetch_mosques_for_location(lat, lon, false)
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .map(|mosques| match mosques {
-                    MixedMosqueResponse::SingleMosque(mosque) => vec![mosque],
-                    MixedMosqueResponse::MosquesVec(mosques) => mosques,
-                }),
-            None => get_favorite_mosque(None, None)
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .map(|fav| match fav {
-                    MixedMosqueResponse::MosquesVec(mosques) => mosques,
-                    MixedMosqueResponse::SingleMosque(mosque) => vec![mosque],
-                }),
-        }
-    });
 
     view! {
         <div class="flex min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto scrollbar-hide pb-4 sm:gap-5">
@@ -66,17 +37,21 @@ pub fn NearbyMosquesSection() -> impl IntoView {
                 {move || {
                 let now = Local::now();
                 let is_friday = now.weekday() == Weekday::Fri;
-                let all = mosques.get().flatten().unwrap_or_default();
-
-                let user_pos = app_state.coords().map(|coords| coords.read().clone());
+                let user_pos = app_state.coords().get();
+                let preview = |rows: &[MosqueResponse]| {
+                    rows.iter().take(PREVIEW_SIZE).cloned().collect::<Vec<_>>()
+                };
+                let all = if user_pos.is_some() {
+                    nearby.with(|rows| preview(rows.as_ref().and_then(Option::as_deref).unwrap_or_default()))
+                } else {
+                    saved.with(|rows| preview(rows.as_deref().unwrap_or_default()))
+                };
 
                 // Each card keeps its own mosque alongside the display item so
                 // the "View Mosque" button can hand the full data straight to
                 // the info dialog without a lookup.
                 let items: Vec<(NearbyMosqueCardItem, MosqueResponse)> = all
-                    .clone()
                     .into_iter()
-                    .take(PREVIEW_SIZE)
                     .map(|mosque| {
                         let mosque_name = mosque
                             .name

@@ -1,17 +1,12 @@
 use leptos::IntoView;
 use leptos::prelude::*;
-use reactive_stores::OptionStoreExt;
-use reactive_stores::Store;
 
-use crate::app::AppState;
-use crate::app::AppStateStoreFields;
 use crate::components::cards::MosqueEventCard;
 use crate::components::modal::MosqueInfoDialog;
 use crate::models::events::EventCategory;
 use crate::models::events::PersonalEvent;
 use crate::models::nearby_mosque::UNNAMED_MOSQUE_NAME;
 use crate::models::upcoming_event_item::UpcomingEventItem;
-use crate::server_functions::events::fetch_users_favorite_mosques_events;
 
 const PREVIEW_SIZE: usize = 5;
 const DESCRIPTION_PREVIEW_CHARS: usize = 120;
@@ -70,30 +65,9 @@ fn to_item(personal: &PersonalEvent) -> UpcomingEventItem {
 
 #[component]
 pub fn UpcomingEventsSection() -> impl IntoView {
-    let app_state = expect_context::<Store<AppState>>();
+    let events = expect_context::<Resource<Vec<PersonalEvent>>>();
     let dialog_open = RwSignal::new(false);
     let selected_mosque_name = RwSignal::new(None::<String>);
-    let user_pos = move || {
-        app_state
-            .coords()
-            .map(|coords| coords.read().as_lat_lon())
-    };
-
-    let events = Resource::new(
-        user_pos,
-        move |pos: Option<(f64, f64)>| async move {
-            let (lat, lon) = match pos {
-                Some((lat, lon)) => (Some(lat), Some(lon)),
-                None => (None, None),
-            };
-
-            fetch_users_favorite_mosques_events(lat, lon)
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .unwrap_or_default()
-        },
-    );
 
     view! {
         <div class="flex min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto scrollbar-hide pb-4 sm:gap-5">
@@ -101,14 +75,12 @@ pub fn UpcomingEventsSection() -> impl IntoView {
                 <p class="text-sm text-foreground-600">"Loading events…"</p>
             }>
                 {move || {
-                let all: Vec<UpcomingEventItem> = events
-                    .get()
-                    .unwrap_or_default()
-                    .iter()
-                    .map(to_item)
-                    .collect();
-
-                let items = all.into_iter().take(PREVIEW_SIZE).collect::<Vec<_>>();
+                let items = events.with(|rows| {
+                    rows.as_deref().unwrap_or_default().iter()
+                        .take(PREVIEW_SIZE)
+                        .map(to_item)
+                        .collect::<Vec<_>>()
+                });
                 let empty = items.is_empty();
 
                 view! {
