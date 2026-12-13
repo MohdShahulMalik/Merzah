@@ -176,7 +176,6 @@ pub fn CourseDetailPage() -> impl IntoView {
                                     attr:class="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-sky-700 underline-offset-4 hover:underline"
                                 >
                                     "Log in to enroll"
-                                    <span aria-hidden="true">"→"</span>
                                 </A>
                             }
                         })}
@@ -220,7 +219,6 @@ pub fn CourseDetailPage() -> impl IntoView {
                                         attr:class="inline-flex items-center justify-center gap-2 min-h-11 px-[1.15rem] rounded-xl font-bold text-[0.9rem] border border-transparent bg-indigo-400 text-white no-underline transition-[background-color,border-color,color,transform,box-shadow] duration-200 hover:bg-indigo-500 hover:no-underline disabled:cursor-not-allowed disabled:opacity-[0.65]"
                                     >
                                         "Browse courses"
-                                        <span aria-hidden="true">"→"</span>
                                     </A>
                                 </div>
                             }
@@ -308,7 +306,6 @@ pub fn CourseDetailPage() -> impl IntoView {
                                         href="/learn"
                                         attr:class="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-sky-600 transition duration-300 ease-out hover:text-sky-700 dark:text-sky-400 dark:hover:text-sky-300"
                                     >
-                                        <span aria-hidden="true">"←"</span>
                                         "Back to Learn"
                                     </A>
 

@@ -238,7 +238,6 @@ pub fn LessonPage() -> impl IntoView {
                                     attr:class="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-sky-700 underline-offset-4 hover:underline"
                                 >
                                     "Log in"
-                                    <span aria-hidden="true">"→"</span>
                                 </A>
                             }
                         })}
@@ -318,7 +317,6 @@ pub fn LessonPage() -> impl IntoView {
                                         attr:class="inline-flex items-center justify-center gap-2 min-h-11 px-[1.15rem] rounded-xl font-bold text-[0.9rem] border border-transparent bg-indigo-400 text-white no-underline transition-[background-color,border-color,color,transform,box-shadow] duration-200 hover:bg-indigo-500 hover:no-underline disabled:cursor-not-allowed disabled:opacity-[0.65]"
                                     >
                                         "Back to Learn"
-                                        <span aria-hidden="true">"→"</span>
                                     </A>
                                 </div>
                             }
@@ -487,9 +485,6 @@ pub fn LessonPage() -> impl IntoView {
                                                                 attr:rel="noopener noreferrer"
                                                                 attr:class="inline-flex items-center justify-center gap-2 min-h-11 px-[1.15rem] rounded-xl font-bold text-[0.9rem] border border-stroke-muted bg-surface-700 text-foreground-600 no-underline transition-[background-color,border-color,color,transform,box-shadow] duration-200 hover:bg-surface-800 hover:no-underline"
                                                             >
-                                                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                                                    <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" />
-                                                                </svg>
                                                                 "Open PDF (opens in new tab)"
                                                             </A>
                                                         }
@@ -506,9 +501,6 @@ pub fn LessonPage() -> impl IntoView {
                                                                 attr:rel="noopener noreferrer"
                                                                 attr:class="inline-flex items-center justify-center gap-2 min-h-11 px-[1.15rem] rounded-xl font-bold text-[0.9rem] border border-stroke-muted bg-surface-700 text-foreground-600 no-underline transition-[background-color,border-color,color,transform,box-shadow] duration-200 hover:bg-surface-800 hover:no-underline"
                                                             >
-                                                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                                                    <path d="M14 4h6v6M20 4 10 14M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
-                                                                </svg>
                                                                 "Open external resource"
                                                             </A>
                                                         }
@@ -713,7 +705,7 @@ pub fn LessonPage() -> impl IntoView {
                                                                 href=format!("/learn/lessons/{prev}")
                                                                 attr:class="inline-flex items-center justify-center gap-2 min-h-11 px-[1.15rem] rounded-xl font-bold text-[0.9rem] border border-stroke-muted bg-surface-700 text-foreground-600 no-underline transition-[background-color,border-color,color,transform,box-shadow] duration-200 hover:bg-surface-800 hover:no-underline min-h-[3rem]"
                                                             >
-                                                                "← Previous lesson"
+                                                                "Previous lesson"
                                                             </A>
                                                         }
                                                     })}
@@ -726,7 +718,6 @@ pub fn LessonPage() -> impl IntoView {
                                                                 attr:class="inline-flex items-center justify-center gap-2 min-h-11 px-[1.15rem] rounded-xl font-bold text-[0.9rem] border border-transparent bg-indigo-400 text-white no-underline transition-[background-color,border-color,color,transform,box-shadow] duration-200 hover:bg-indigo-500 hover:no-underline disabled:cursor-not-allowed disabled:opacity-[0.65] min-h-[3rem] sm:col-start-2"
                                                             >
                                                                 "Next lesson"
-                                                                <span aria-hidden="true">"→"</span>
                                                             </A>
                                                         }
                                                     })}
@@ -878,7 +869,7 @@ pub fn LessonPage() -> impl IntoView {
                                                                     href=course_href.clone()
                                                                     attr:class="mt-2 inline-flex text-xs font-semibold text-sky-600 transition duration-300 ease-out hover:text-sky-700 hover:underline dark:text-sky-400 dark:hover:text-sky-300"
                                                                 >
-                                                                    "Back to course →"
+                                                                    "Back to course"
                                                                 </A>
                                                             </section>
                                                         }

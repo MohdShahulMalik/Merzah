@@ -19,7 +19,7 @@ pub fn Home() -> impl IntoView {
                         href="/mosques"
                         attr:class="inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap text-sm font-medium text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 sm:text-base"
                     >
-                        "View All →"
+                        "View All"
                     </A>
                 </div>
                 <NearbyMosquesSection />
@@ -32,7 +32,7 @@ pub fn Home() -> impl IntoView {
                         href="/events"
                         attr:class="inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap text-sm font-medium text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 sm:text-base"
                     >
-                        "View All →"
+                        "View All"
                     </A>
                 </div>
                 <UpcomingEventsSection />
@@ -45,7 +45,7 @@ pub fn Home() -> impl IntoView {
                         href="/learn"
                         attr:class="inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap text-sm font-medium text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300 sm:text-base"
                     >
-                        "View All →"
+                        "View All"
                     </A>
                 </div>
                 <RecommendedSection />

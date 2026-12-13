@@ -115,7 +115,6 @@ pub fn LearningPathDetailPage() -> impl IntoView {
                                     attr:class="inline-flex min-h-[44px] items-center gap-1 text-sm font-semibold text-sky-600 underline-offset-4 transition duration-300 ease-out hover:text-sky-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:text-sky-400 dark:hover:text-sky-300"
                                 >
                                     "Log in to start"
-                                    <span aria-hidden="true">"→"</span>
                                 </A>
                             }
                         })}
@@ -153,7 +152,6 @@ pub fn LearningPathDetailPage() -> impl IntoView {
                                         attr:class="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-indigo-400 px-6 font-semibold text-white transition duration-300 ease-out hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
                                     >
                                         "Browse learning paths"
-                                        <span aria-hidden="true">"→"</span>
                                     </A>
                                 </div>
                             }
@@ -184,7 +182,6 @@ pub fn LearningPathDetailPage() -> impl IntoView {
                                         href="/learn"
                                         attr:class="inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-sky-600 transition duration-300 ease-out hover:-translate-x-0.5 hover:text-sky-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 dark:text-sky-400 dark:hover:text-sky-300"
                                     >
-                                        <span aria-hidden="true">"←"</span>
                                         "Back to Learn"
                                     </A>
 
