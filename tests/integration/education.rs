@@ -564,6 +564,65 @@ async fn education_public_endpoints_return_expected_data() {
 }
 
 #[tokio::test]
+async fn learn_page_streams_published_courses_on_first_render() {
+    let db = get_test_db().await;
+    load_education_schema(&db).await;
+    let (educator, session) = create_user_with_role(&db, "Teacher", "educator").await;
+    let track = create_track(&db, "Quran", "quran", 1).await;
+    let course = create_course_record(
+        &db,
+        &track.id,
+        &educator.id,
+        "Tajweed Basics",
+        "tajweed-basics",
+        CourseStatus::Published,
+    )
+    .await;
+
+    db.query(
+        r#"CREATE roadmaps:basics SET title = "Foundations", slug = "foundations",
+           description = "Introductory path", difficulty = "beginner", estimated_weeks = 2,
+           status = "published", created_by = $educator, created_at = time::now(), deleted = false;
+           RELATE roadmaps:basics->roadmap_courses->$course SET sort_order = 1;"#,
+    )
+    .bind(("educator", educator.id))
+    .bind(("course", course.id.clone()))
+    .await
+    .expect("failed to seed roadmap")
+    .check()
+    .expect("failed to link roadmap course");
+
+    let addr = spawn_app(db);
+    let html = Client::new()
+        .get(format!("{addr}/learn"))
+        .send()
+        .await
+        .expect("failed to request Learn page")
+        .error_for_status()
+        .expect("Learn page returned an error")
+        .text()
+        .await
+        .expect("Learn page stream ended prematurely");
+
+    assert!(html.contains(&format!("href=\"/learn/courses/{}\"", course.id.to_sql())));
+    assert!(html.contains("href=\"/learn/roadmaps/roadmaps:basics\""));
+    assert!(html.contains("1 courses"));
+
+    let home = Client::new()
+        .get(format!("{addr}/home"))
+        .header("Cookie", format!("__Host-session={session}"))
+        .send()
+        .await
+        .expect("failed to request Home page")
+        .error_for_status()
+        .expect("Home page returned an error")
+        .text()
+        .await
+        .expect("Home page stream ended prematurely");
+    assert!(home.contains(&format!("href=\"/learn/courses/{}\"", course.id.to_sql())));
+}
+
+#[tokio::test]
 async fn education_enrollment_flow_updates_progress_and_certificate() {
     let db = get_test_db().await;
     load_education_schema(&db).await;
@@ -660,6 +719,10 @@ async fn education_enrollment_flow_updates_progress_and_certificate() {
     let my_courses = my_courses_body.data.expect("my courses payload missing");
     assert_eq!(my_courses.len(), 1);
     assert_eq!(my_courses[0].course_title, "Tajweed Basics");
+    assert_eq!(
+        my_courses[0].short_description.as_deref(),
+        Some(course.short_description.as_str())
+    );
     assert_eq!(my_courses[0].progress_percent, 0.0);
 
     let first_complete_response = auth_post(&client, &student_session, &complete_url)

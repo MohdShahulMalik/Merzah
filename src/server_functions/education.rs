@@ -1,4 +1,7 @@
 #[cfg(feature = "ssr")]
+use std::collections::HashMap;
+
+#[cfg(feature = "ssr")]
 use chrono::Utc;
 #[cfg(feature = "ssr")]
 use garde::Validate;
@@ -15,10 +18,12 @@ use surrealdb::types::{Datetime, RecordId, ToSql, SurrealValue};
 use tracing::error;
 
 use crate::models::api_responses::ApiResponse;
+use crate::models::catalog_entry::CatalogEntry;
+use crate::models::recommended_course_item::RecommendedCourseItem;
 #[cfg(feature = "ssr")]
 use crate::models::education::{
-    Course, CourseRecord, Lesson, LessonRecord, Module, ModuleRecord, Track, UpdatedCourseRecord,
-    UpdatedLessonRecord, UpdatedModuleRecord,
+    Course, CourseRecord, EnrolledWithCourse, Lesson, LessonRecord, Module, ModuleRecord, Track,
+    UpdatedCourseRecord, UpdatedLessonRecord, UpdatedModuleRecord,
 };
 use crate::models::education::{
     CourseDetail, CourseLevel, CourseOnClient, CreateCourse as CreateCourseInput,
@@ -27,7 +32,7 @@ use crate::models::education::{
     UpdateModule as UpdateModuleInput,
 };
 #[cfg(feature = "ssr")]
-use crate::models::education::{CourseStatus, EducatorInfo, LessonOnClient, ModuleWithLessons};
+use crate::models::education::{CourseStatus, EducatorInfo, LessonOnClient, ModuleLesson, ModuleWithLessons};
 #[cfg(feature = "ssr")]
 use crate::models::user::User;
 #[cfg(feature = "ssr")]
@@ -36,8 +41,6 @@ use crate::services::achievement::check_and_award_achievements;
 use crate::services::course_stats::{update_course_enrollment_count, update_course_lesson_count};
 #[cfg(feature = "ssr")]
 use crate::services::streak::bump_streak;
-#[cfg(feature = "ssr")]
-use crate::utils::datetime::datetime_to_fixed;
 #[cfg(feature = "ssr")]
 use crate::utils::education_auth::{is_course_owner, is_educator_or_admin};
 #[cfg(feature = "ssr")]
@@ -71,15 +74,6 @@ struct CourseWithEducator {
     pub lesson_count: i32,
     pub enrollment_count: i32,
     pub educator: User,
-}
-
-#[cfg(feature = "ssr")]
-#[derive(Debug, Deserialize, SurrealValue)]
-struct EnrolledWithCourse {
-    pub out: Course,
-    pub enrolled_at: Datetime,
-    pub progress_percent: f32,
-    pub last_accessed_at: Option<Datetime>,
 }
 
 #[cfg(feature = "ssr")]
@@ -176,6 +170,92 @@ pub async fn fetch_tracks() -> Result<ApiResponse<Vec<TrackOnClient>>, ServerFnE
     Ok(responder.ok(payload))
 }
 
+#[server(input = Json, output = Json, prefix = "/education", endpoint = "home-courses")]
+pub async fn fetch_home_courses() -> Result<ApiResponse<Vec<RecommendedCourseItem>>, ServerFnError> {
+    let enrolled = load_enrollments(true).await?;
+    if let Some(error) = enrolled.error {
+        return Ok(ApiResponse::error(error));
+    }
+    let enrolled = enrolled.data.unwrap_or_default();
+    if !enrolled.is_empty() {
+        return Ok(ApiResponse::data(
+            enrolled.iter().map(RecommendedCourseItem::from_enrollment).collect(),
+        ));
+    }
+
+    let catalog = load_catalog(None, true).await?;
+    if let Some(error) = catalog.error {
+        return Ok(ApiResponse::error(error));
+    }
+    Ok(ApiResponse::data(
+        catalog.data.unwrap_or_default().iter()
+            .map(|entry| RecommendedCourseItem::from_course(&entry.course))
+            .collect(),
+    ))
+}
+
+#[server(input = Json, output = Json, prefix = "/education", endpoint = "catalog")]
+pub async fn fetch_course_catalog(
+    recommended_for: Option<String>,
+) -> Result<ApiResponse<Vec<CatalogEntry>>, ServerFnError> {
+    load_catalog(recommended_for, false).await
+}
+
+#[cfg(feature = "ssr")]
+async fn load_catalog(
+    recommended_for: Option<String>,
+    preview: bool,
+) -> Result<ApiResponse<Vec<CatalogEntry>>, ServerFnError> {
+    let (options, db) = match get_server_context::<Vec<CatalogEntry>>().await {
+        Ok(ctx) => ctx,
+        Err(e) => return Ok(e),
+    };
+    let responder = ServerResponse::new(options);
+    let mut query = String::from(
+        r#"SELECT track.sort_order AS track_order, type::string(track) AS track_id,
+                  track.name AS track_name, id,
+                  {
+                      id: type::string(id), title: title, slug: slug,
+                      short_description: short_description, level: level,
+                      thumbnail_url: thumbnail_url, video_url: video_url,
+                      duration_minutes: duration_minutes, lesson_count: lesson_count,
+                      enrollment_count: enrollment_count, educator_name: educator.display_name
+                  } AS course
+           FROM courses
+           WHERE status = "published" AND deleted = false AND track.deleted = false"#,
+    );
+    let request = if let Some(id) = recommended_for {
+        let id: RecordId = match parse_record_id(&id, "course_id") {
+            Ok(id) => id,
+            Err(e) => return Ok(e),
+        };
+        query.push_str(" AND id != $id ORDER BY track_order, track_id, id LIMIT 3");
+        db.query(query).bind(("id", id))
+    } else if preview {
+        query.insert_str(0,
+            "LET $first = (SELECT id, sort_order FROM tracks WHERE deleted = false
+             ORDER BY sort_order, id LIMIT 1)[0].id; ",
+        );
+        query.push_str(" AND track = $first ORDER BY id LIMIT 5");
+        db.query(query)
+    } else {
+        query.push_str(" ORDER BY track_order, track_id, id");
+        db.query(query)
+    };
+
+    let entries = request
+        .await
+        .and_then(|response| response.check())
+        .and_then(|mut response| response.take(response.num_statements() - 1));
+    match entries {
+        Ok(entries) => Ok(responder.ok(entries)),
+        Err(e) => {
+            error!(?e, "Failed to fetch course catalog");
+            Ok(responder.internal_server_error("Failed to fetch courses".to_string()))
+        }
+    }
+}
+
 #[server(input = Json, output = Json, prefix = "/education", endpoint = "track-courses")]
 pub async fn fetch_track_courses(
     track_id: String,
@@ -257,98 +337,46 @@ pub async fn fetch_course_details(
         Err(e) => return Ok(e),
     };
 
-    let mut response = match db
+    // Return the course, ordered modules and lesson summaries in one round trip.
+    let result = db
         .query(
-            "SELECT * FROM courses WHERE id = $course_id AND status = \"published\" AND deleted = false FETCH educator",
+            r#"SELECT * FROM courses WHERE id = $course_id AND status = "published"
+                  AND deleted = false FETCH educator;
+               LET $modules = (SELECT * FROM modules WHERE course = $course_id
+                  AND deleted = false);
+               SELECT * FROM $modules ORDER BY sort_order ASC;
+               SELECT module, sort_order, {
+                   id: type::string(id), title: title, content_type: content_type,
+                   thumbnail_url: thumbnail_url, duration_minutes: duration_minutes,
+                   sort_order: sort_order, is_preview: is_preview, is_completed: false
+               } AS lesson FROM lessons
+               WHERE module IN $modules.id AND deleted = false ORDER BY sort_order ASC;"#,
         )
-        .bind(("course_id", course_id.clone()))
+        .bind(("course_id", course_id))
         .await
-    {
-        Ok(res) => res,
+        .and_then(|response| response.check())
+        .and_then(|mut response| {
+            let course: Option<CourseWithEducator> = response.take(0)?;
+            let modules: Vec<Module> = response.take(2)?;
+            let lessons: Vec<ModuleLesson> = response.take(3)?;
+            Ok((course, modules, lessons))
+        });
+    let (course, modules, lessons) = match result {
+        Ok((Some(course), modules, lessons)) => (course, modules, lessons),
+        Ok((None, _, _)) => return Ok(responder.not_found("Course not found".to_string())),
         Err(e) => {
             error!(?e, "Failed to fetch course details");
-            return Ok(
-                responder.internal_server_error("Failed to fetch course details".to_string())
-            );
+            return Ok(responder.internal_server_error("Failed to fetch course details".to_string()));
         }
     };
+    let mut by_module: HashMap<RecordId, Vec<LessonOnClient>> = HashMap::new();
+    for row in lessons {
+        by_module.entry(row.module).or_default().push(row.lesson);
+    }
 
-    let course: Option<CourseWithEducator> = match response.take(0) {
-        Ok(v) => v,
-        Err(e) => {
-            error!(?e, "Failed to parse course details from db response");
-            return Ok(
-                responder.internal_server_error("Failed to fetch course details".to_string())
-            );
-        }
-    };
-    let course = match course {
-        Some(course) => course,
-        None => return Ok(responder.not_found("Course not found".to_string())),
-    };
-
-    let mut module_response = match db
-        .query("SELECT * FROM modules WHERE course = $course_id AND deleted = false ORDER BY sort_order ASC")
-        .bind(("course_id", course_id.clone()))
-        .await
-    {
-        Ok(res) => res,
-        Err(e) => {
-            error!(?e, "Failed to fetch course modules");
-            return Ok(
-                responder.internal_server_error("Failed to fetch course details".to_string())
-            );
-        }
-    };
-    let modules: Vec<Module> = match module_response.take(0) {
-        Ok(v) => v,
-        Err(e) => {
-            error!(?e, "Failed to parse course modules from db response");
-            return Ok(
-                responder.internal_server_error("Failed to fetch course details".to_string())
-            );
-        }
-    };
-
-    let mut module_payload = Vec::new();
+    let mut module_payload = Vec::with_capacity(modules.len());
     for module in modules {
-        let mut lesson_response = match db
-            .query("SELECT * FROM lessons WHERE module = $module_id AND deleted = false ORDER BY sort_order ASC")
-            .bind(("module_id", module.id.clone()))
-            .await
-        {
-            Ok(res) => res,
-            Err(e) => {
-                error!(?e, "Failed to fetch module lessons");
-                return Ok(
-                    responder.internal_server_error("Failed to fetch course details".to_string())
-                );
-            }
-        };
-        let lessons: Vec<Lesson> = match lesson_response.take(0) {
-            Ok(v) => v,
-            Err(e) => {
-                error!(?e, "Failed to parse module lessons from db response");
-                return Ok(
-                    responder.internal_server_error("Failed to fetch course details".to_string())
-                );
-            }
-        };
-
-        let lessons_payload = lessons
-            .into_iter()
-            .map(|lesson| LessonOnClient {
-                id: lesson.id.to_sql(),
-                title: lesson.title,
-                content_type: lesson.content_type,
-                thumbnail_url: lesson.thumbnail_url,
-                duration_minutes: lesson.duration_minutes,
-                sort_order: lesson.sort_order,
-                is_preview: lesson.is_preview,
-                is_completed: false,
-            })
-            .collect::<Vec<_>>();
-
+        let lessons_payload = by_module.remove(&module.id).unwrap_or_default();
         module_payload.push(ModuleWithLessons {
             id: module.id.to_sql(),
             title: module.title,
@@ -442,7 +470,7 @@ pub async fn fetch_lesson_details(
 
     let mut module_lessons_response = match db
         .query(
-            "SELECT * FROM lessons WHERE module = $module_id AND deleted = false ORDER BY sort_order ASC",
+            "SELECT id, sort_order FROM lessons WHERE module = $module_id AND deleted = false ORDER BY sort_order ASC",
         )
         .bind(("module_id", module.id.clone()))
         .await
@@ -453,7 +481,7 @@ pub async fn fetch_lesson_details(
             return Ok(responder.internal_server_error("Failed to fetch lesson".to_string()));
         }
     };
-    let module_lessons: Vec<Lesson> = match module_lessons_response.take(0) {
+    let module_lessons: Vec<RelationId> = match module_lessons_response.take(0) {
         Ok(v) => v,
         Err(e) => {
             error!(?e, "Failed to parse module lessons from db response");
@@ -679,6 +707,13 @@ pub async fn unenroll_course(course_id: String) -> Result<ApiResponse<String>, S
 
 #[server(input = Json, output = Json, prefix = "/education", endpoint = "my-courses")]
 pub async fn fetch_my_courses() -> Result<ApiResponse<Vec<EnrollmentProgress>>, ServerFnError> {
+    load_enrollments(false).await
+}
+
+#[cfg(feature = "ssr")]
+async fn load_enrollments(
+    preview: bool,
+) -> Result<ApiResponse<Vec<EnrollmentProgress>>, ServerFnError> {
     let (response_options, db, user) =
         match get_authenticated_user_and_context::<Vec<EnrollmentProgress>>().await {
             Ok(ctx) => ctx,
@@ -686,8 +721,12 @@ pub async fn fetch_my_courses() -> Result<ApiResponse<Vec<EnrollmentProgress>>, 
         };
     let responder = ServerResponse::new(response_options);
 
+    let limit = if preview { "LIMIT 5" } else { "" };
     let mut response = match db
-        .query("SELECT enrolled_at, progress_percent, last_accessed_at, out FROM enrolled WHERE in = $user_id FETCH out")
+        .query(format!(
+            "SELECT enrolled_at, progress_percent, last_accessed_at, out FROM enrolled
+             WHERE in = $user_id {limit} FETCH out"
+        ))
         .bind(("user_id", user.id.clone()))
         .await
     {
@@ -711,20 +750,7 @@ pub async fn fetch_my_courses() -> Result<ApiResponse<Vec<EnrollmentProgress>>, 
     };
     let payload = rows
         .into_iter()
-        .map(|row| {
-            let completed =
-                ((row.progress_percent / 100.0) * row.out.lesson_count as f32).round() as i32;
-            EnrollmentProgress {
-                course_id: row.out.id.to_sql(),
-                course_title: row.out.title,
-                thumbnail_url: row.out.thumbnail_url,
-                enrolled_at: datetime_to_fixed(row.enrolled_at),
-                progress_percent: row.progress_percent,
-                completed_lessons: completed,
-                total_lessons: row.out.lesson_count,
-                last_accessed_at: row.last_accessed_at.map(datetime_to_fixed),
-            }
-        })
+        .map(EnrollmentProgress::new)
         .collect::<Vec<_>>();
 
     Ok(responder.ok(payload))
@@ -1032,19 +1058,7 @@ pub async fn fetch_course_progress(
         None => return Ok(responder.not_found("Enrollment not found".to_string())),
     };
 
-    let completed = ((row.progress_percent / 100.0) * row.out.lesson_count as f32).round() as i32;
-    let payload = EnrollmentProgress {
-        course_id: row.out.id.to_sql(),
-        course_title: row.out.title,
-        thumbnail_url: row.out.thumbnail_url,
-        enrolled_at: datetime_to_fixed(row.enrolled_at),
-        progress_percent: row.progress_percent,
-        completed_lessons: completed,
-        total_lessons: row.out.lesson_count,
-        last_accessed_at: row.last_accessed_at.map(datetime_to_fixed),
-    };
-
-    Ok(responder.ok(payload))
+    Ok(responder.ok(EnrollmentProgress::new(row)))
 }
 
 #[server(input = Json, output = Json, prefix = "/education/educator", endpoint = "courses")]

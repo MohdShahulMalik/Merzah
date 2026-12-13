@@ -4,7 +4,7 @@ use leptos::prelude::*;
 use crate::components::cards::CourseCard;
 use crate::models::catalog_entry::CatalogEntry;
 
-const FEATURED_COUNT: usize = 4;
+pub(crate) const FEATURED_COUNT: usize = 4;
 
 fn category_class(index: usize) -> &'static str {
     match index % 6 {

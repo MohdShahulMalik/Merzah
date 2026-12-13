@@ -25,7 +25,9 @@ pub fn ContinueLearningCard(
             <div class="flex min-w-0 flex-col gap-6 lg:flex-row">
                 <div class="w-full overflow-hidden rounded-xl lg:w-64 lg:shrink-0 lg:self-stretch">
                     <img
-                        src = {img_link}
+                    src = {img_link}
+                    loading="lazy"
+                    decoding="async"
                         alt="Continue Learning"
                         class="h-48 w-full object-cover sm:h-56 lg:h-full lg:min-h-64"
                     />
@@ -130,6 +132,8 @@ pub fn CourseCard(
             <div class="mb-5 overflow-hidden rounded-xl bg-sky-100 dark:bg-sky-400/10">
                 <img
                     src=img_link
+                    loading="lazy"
+                    decoding="async"
                     alt=image_alt
                     class="h-40 w-full object-cover transition duration-300 ease-out group-hover:scale-105 md:h-50"
                 />

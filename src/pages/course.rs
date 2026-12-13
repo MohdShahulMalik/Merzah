@@ -9,8 +9,7 @@ use crate::server_functions::education::enroll_course;
 use crate::server_functions::education::fetch_course_details;
 use crate::server_functions::education::fetch_course_progress;
 use crate::server_functions::education::fetch_my_courses;
-use crate::server_functions::education::fetch_track_courses;
-use crate::server_functions::education::fetch_tracks;
+use crate::server_functions::education::fetch_course_catalog;
 
 const NOT_LOGGED_IN: &str = "You are not logged in";
 
@@ -85,38 +84,13 @@ pub fn CourseDetailPage() -> impl IntoView {
         },
     );
 
-    let tracks = Resource::new(
-        || (),
-        |_| async move {
-            fetch_tracks()
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .unwrap_or_default()
-        },
-    );
-
-    let catalog = Resource::new(
-        move || {
-            tracks
-                .get()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|track| track.id.clone())
-                .collect::<Vec<String>>()
-        },
-        |track_ids: Vec<String>| async move {
-            let mut entries = Vec::new();
-
-            for track_id in track_ids {
-                if let Some(courses) = fetch_track_courses(track_id).await.ok().and_then(|res| res.data) {
-                    entries.extend(courses);
-                }
-            }
-
-            entries
-        },
-    );
+    let recommendations = Resource::new(course_id, |id| async move {
+        fetch_course_catalog(Some(id))
+            .await
+            .ok()
+            .and_then(|res| res.data)
+            .unwrap_or_default()
+    });
 
     let local_progress = RwSignal::new(None::<f32>);
     let enrolling = RwSignal::new(false);
@@ -265,14 +239,6 @@ pub fn CourseDetailPage() -> impl IntoView {
                                 })
                                 .unwrap_or(0);
 
-                            let detail_id = detail.id.clone();
-                            let rec_entries = catalog
-                                .get()
-                                .unwrap_or_default()
-                                .into_iter()
-                                .filter(|course| course.id != detail.id)
-                                .take(3)
-                                .collect::<Vec<_>>();
                             let course_title = detail.title.clone();
                             let short_description = detail.short_description.clone();
                             let duration_label = format_duration(detail.duration_minutes);
@@ -280,22 +246,13 @@ pub fn CourseDetailPage() -> impl IntoView {
                             let module_label = module_count.to_string();
                             let enrolled_label = detail.enrollment_count.to_string();
                             let level_label = format!("{:?}", detail.level);
+                            let enrollment_progress = my_courses.with(|rows| {
+                                rows.as_ref()?.iter().find(|row| row.course_id == detail.id).cloned()
+                            });
                             let percent = local_progress
                                 .get()
-                                .or_else(|| {
-                                    my_courses
-                                        .get()
-                                        .unwrap_or_default()
-                                        .iter()
-                                        .find(|row| row.course_id == detail_id)
-                                        .map(|row| row.progress_percent)
-                                })
+                                .or_else(|| enrollment_progress.as_ref().map(|row| row.progress_percent))
                                 .map(|value| value.clamp(0.0, 100.0));
-                            let enrollment_progress = my_courses
-                                .get()
-                                .unwrap_or_default()
-                                .into_iter()
-                                .find(|row| row.course_id == detail.id.clone());
                             let (completed_label, total_label) = enrollment_progress
                                 .map(|row| (row.completed_lessons, row.total_lessons as i32))
                                 .unwrap_or((completed_lessons as i32, lesson_total as i32));
@@ -665,53 +622,59 @@ pub fn CourseDetailPage() -> impl IntoView {
 
                                     <section class="min-w-0 space-y-4">
                                         <h2 class="text-lg font-bold text-foreground-900">"Recommended next"</h2>
-                                        {if rec_entries.is_empty() {
-                                            view! {
-                                                <div class="min-w-0 rounded-2xl border border-dashed border-stroke-muted bg-surface-700 p-6 text-center">
-                                                    <p class="text-sm text-foreground-600">
-                                                        "More courses are being curated — check back soon."
-                                                    </p>
-                                                </div>
-                                            }
-                                            .into_any()
-                                        } else {
-                                            view! {
-                                                <div class="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                                                    {rec_entries
-                                                        .into_iter()
-                                                        .map(|entry| {
-                                                            let href = format!("/learn/courses/{}", entry.id);
-                                                            let level_label = format!("{:?}", entry.level);
+                                        <Suspense fallback=|| view! { <p>"Loading recommendations…"</p> }>
+                                            {move || {
+                                                let rec_entries = recommendations.get().unwrap_or_default();
+                                                if rec_entries.is_empty() {
+                                                    view! {
+                                                        <div class="min-w-0 rounded-2xl border border-dashed border-stroke-muted bg-surface-700 p-6 text-center">
+                                                            <p class="text-sm text-foreground-600">
+                                                                "More courses are being curated — check back soon."
+                                                            </p>
+                                                        </div>
+                                                    }
+                                                    .into_any()
+                                                } else {
+                                                    view! {
+                                                        <div class="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                                                            {rec_entries
+                                                                .into_iter()
+                                                                .map(|entry| {
+                                                                    let entry = entry.course;
+                                                                    let href = format!("/learn/courses/{}", entry.id);
+                                                                    let level_label = format!("{:?}", entry.level);
 
-                                                            view! {
-                                                                <article class="min-w-0 rounded-2xl border border-stroke-muted bg-surface-700 p-[1.1rem_1.15rem] shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
-                                                                    <div class="grid h-28 place-items-center overflow-hidden rounded-xl bg-sky-100 dark:bg-sky-400/10" aria-hidden="true">
-                                                                        <BookOpenIcon class="h-10 w-10 text-sky-400/70 dark:text-sky-300/50" />
-                                                                    </div>
-                                                                    <div class="mt-3 flex flex-wrap gap-1.5">
-                                                                        <span class="inline-flex items-center gap-1 rounded-lg border border-stroke-muted bg-surface-800 px-[0.55rem] py-[0.1rem] text-[0.68rem] font-bold text-foreground-600">{level_label}</span>
-                                                                        <span class="inline-flex items-center gap-1 rounded-lg border border-stroke-muted bg-surface-800 px-[0.55rem] py-[0.1rem] text-[0.68rem] font-bold text-foreground-600">{format!("{} lessons", entry.lesson_count)}</span>
-                                                                    </div>
-                                                                    <h3 class="mt-2 break-words font-bold leading-snug text-foreground-900">
-                                                                        {entry.title.clone()}
-                                                                    </h3>
-                                                                    <p class="mt-1 break-words text-xs text-foreground-600">
-                                                                        {entry.educator_name.clone()}
-                                                                    </p>
-                                                                    <A
-                                                                        href=href
-                                                                        attr:class="inline-flex items-center justify-center gap-2 min-h-11 px-[1.15rem] rounded-xl font-bold text-[0.9rem] border border-transparent bg-indigo-400 text-white no-underline transition-[background-color,border-color,color,transform,box-shadow] duration-200 hover:bg-indigo-500 hover:no-underline disabled:cursor-not-allowed disabled:opacity-[0.65] mt-3 w-full"
-                                                                    >
-                                                                        "View course"
-                                                                    </A>
-                                                                </article>
-                                                            }
-                                                        })
-                                                        .collect_view()}
-                                                </div>
-                                            }
-                                            .into_any()
-                                        }}
+                                                                    view! {
+                                                                        <article class="min-w-0 rounded-2xl border border-stroke-muted bg-surface-700 p-[1.1rem_1.15rem] shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
+                                                                            <div class="grid h-28 place-items-center overflow-hidden rounded-xl bg-sky-100 dark:bg-sky-400/10" aria-hidden="true">
+                                                                                <BookOpenIcon class="h-10 w-10 text-sky-400/70 dark:text-sky-300/50" />
+                                                                            </div>
+                                                                            <div class="mt-3 flex flex-wrap gap-1.5">
+                                                                                <span class="inline-flex items-center gap-1 rounded-lg border border-stroke-muted bg-surface-800 px-[0.55rem] py-[0.1rem] text-[0.68rem] font-bold text-foreground-600">{level_label}</span>
+                                                                                <span class="inline-flex items-center gap-1 rounded-lg border border-stroke-muted bg-surface-800 px-[0.55rem] py-[0.1rem] text-[0.68rem] font-bold text-foreground-600">{format!("{} lessons", entry.lesson_count)}</span>
+                                                                            </div>
+                                                                            <h3 class="mt-2 break-words font-bold leading-snug text-foreground-900">
+                                                                                {entry.title.clone()}
+                                                                            </h3>
+                                                                            <p class="mt-1 break-words text-xs text-foreground-600">
+                                                                                {entry.educator_name.clone()}
+                                                                            </p>
+                                                                            <A
+                                                                                href=href
+                                                                                attr:class="inline-flex items-center justify-center gap-2 min-h-11 px-[1.15rem] rounded-xl font-bold text-[0.9rem] border border-transparent bg-indigo-400 text-white no-underline transition-[background-color,border-color,color,transform,box-shadow] duration-200 hover:bg-indigo-500 hover:no-underline disabled:cursor-not-allowed disabled:opacity-[0.65] mt-3 w-full"
+                                                                            >
+                                                                                "View course"
+                                                                            </A>
+                                                                        </article>
+                                                                    }
+                                                                })
+                                                                .collect_view()}
+                                                        </div>
+                                                    }
+                                                    .into_any()
+                                                }
+                                            }}
+                                        </Suspense>
                                     </section>
                                 </article>
                             }

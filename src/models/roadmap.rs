@@ -66,8 +66,10 @@ pub struct RoadmapCourseEdge {
     pub note: Option<String>,
 }
 
+#[cfg_attr(feature = "ssr", derive(SurrealValue))]
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RoadmapOnClient {
+    pub course_ids: Vec<String>,
     pub id: String,
     pub title: String,
     pub slug: String,

@@ -55,7 +55,14 @@ pub async fn fetch_roadmaps() -> Result<ApiResponse<Vec<RoadmapOnClient>>, Serve
     let responder = ServerResponse::new(response_options);
 
     let mut response = match db
-        .query("SELECT * FROM roadmaps WHERE status = \"published\" AND deleted = false ORDER BY created_at DESC")
+        .query(
+            r#"SELECT type::string(id) AS id, title, slug, description, image_url,
+                      difficulty, estimated_weeks, created_at,
+                      (SELECT VALUE type::string(out) FROM roadmap_courses
+                       WHERE in = $parent.id) AS course_ids
+               FROM roadmaps WHERE status = "published" AND deleted = false
+               ORDER BY created_at DESC"#,
+        )
         .await
     {
         Ok(response) => response,
@@ -66,7 +73,7 @@ pub async fn fetch_roadmaps() -> Result<ApiResponse<Vec<RoadmapOnClient>>, Serve
             ));
         }
     };
-    let roadmaps: Vec<Roadmap> = match response.take(0) {
+    let roadmaps: Vec<RoadmapOnClient> = match response.take(0) {
         Ok(roadmaps) => roadmaps,
         Err(e) => {
             error!(?e, "Failed to parse roadmaps");
@@ -76,20 +83,7 @@ pub async fn fetch_roadmaps() -> Result<ApiResponse<Vec<RoadmapOnClient>>, Serve
         }
     };
 
-    let payload = roadmaps
-        .into_iter()
-        .map(|roadmap| RoadmapOnClient {
-            id: roadmap.id.to_sql(),
-            title: roadmap.title,
-            slug: roadmap.slug,
-            description: roadmap.description,
-            image_url: roadmap.image_url,
-            difficulty: roadmap.difficulty,
-            estimated_weeks: roadmap.estimated_weeks,
-        })
-        .collect::<Vec<_>>();
-
-    Ok(responder.ok(payload))
+    Ok(responder.ok(roadmaps))
 }
 
 #[server(input = Json, output = Json, prefix = "/education", endpoint = "roadmap-detail")]

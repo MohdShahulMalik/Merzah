@@ -4,7 +4,6 @@ use crate::components::cards::LearningPathCard;
 use crate::components::icons::{CompassIcon, LibraryIcon, MapIcon, RocketIcon};
 use crate::models::education::EnrollmentProgress;
 use crate::models::roadmap::RoadmapOnClient;
-use crate::server_functions::education_roadmap::fetch_roadmap_detail;
 
 const TITLE_CLASSES: [&str; 4] = [
     "text-indigo-900 dark:text-indigo-100",
@@ -65,70 +64,35 @@ pub fn LearningPathsSection(
         .into_iter()
         .enumerate()
         .map(|(index, roadmap)| {
-            let enrolled_rows = enrolled.clone();
-            let resource_id = roadmap.id.clone();
-            let detail = Resource::new(
-                move || resource_id.clone(),
-                |roadmap_id: String| async move {
-                    fetch_roadmap_detail(roadmap_id)
-                        .await
-                        .ok()
-                        .and_then(|res| res.data)
-                },
-            );
-
+            let progress = average_progress(&roadmap.course_ids, &enrolled);
+            let course_count = roadmap.course_ids.len();
             let style_index = index % 4;
 
             view! {
-                <Suspense fallback=move || view! {
-                    <p class="text-sm text-foreground-600">"Loading learning paths…"</p>
-                }>
-                    {move || {
-                        let detail = detail.get().flatten();
-                        let course_ids = detail
-                            .as_ref()
-                            .map(|detail| {
-                                detail
-                                    .courses
-                                    .iter()
-                                    .map(|course| course.course_id.clone())
-                                    .collect::<Vec<_>>()
-                            })
-                            .unwrap_or_default();
-                        let course_count = detail
-                            .as_ref()
-                            .map(|detail| detail.courses.len())
-                            .unwrap_or(0);
-                        let progress = average_progress(&course_ids, &enrolled_rows);
-
-                        view! {
-                            <LearningPathCard
-                                title=roadmap.title.clone()
-                                description=roadmap.description.clone()
-                                title_class=TITLE_CLASSES[style_index].to_string()
-                                description_class=DESCRIPTION_CLASSES[style_index].to_string()
-                                icon=path_icon(style_index)
-                                icon_class=ICON_CLASSES[style_index].to_string()
-                                course_count=format!("{} courses", course_count)
-                                duration=format!("{} weeks", roadmap.estimated_weeks)
-                                progress_label=match progress {
-                                    Some(percent) => format!("{percent:.0}%"),
-                                    None => "Not Started".to_string(),
-                                }
-                                progress_percent=progress
-                                    .unwrap_or(0.0)
-                                    .clamp(0.0, 100.0)
-                                    .round() as u8
-                                cta_label=if progress.is_some() {
-                                    "Continue Path".to_string()
-                                } else {
-                                    "Begin Path".to_string()
-                                }
-                                cta_href=format!("/learn/roadmaps/{}", roadmap.id)
-                            />
-                        }
-                    }}
-                </Suspense>
+                <LearningPathCard
+                    title=roadmap.title.clone()
+                    description=roadmap.description.clone()
+                    title_class=TITLE_CLASSES[style_index].to_string()
+                    description_class=DESCRIPTION_CLASSES[style_index].to_string()
+                    icon=path_icon(style_index)
+                    icon_class=ICON_CLASSES[style_index].to_string()
+                    course_count=format!("{} courses", course_count)
+                    duration=format!("{} weeks", roadmap.estimated_weeks)
+                    progress_label=match progress {
+                        Some(percent) => format!("{percent:.0}%"),
+                        None => "Not Started".to_string(),
+                    }
+                    progress_percent=progress
+                        .unwrap_or(0.0)
+                        .clamp(0.0, 100.0)
+                        .round() as u8
+                    cta_label=if progress.is_some() {
+                        "Continue Path".to_string()
+                    } else {
+                        "Begin Path".to_string()
+                    }
+                    cta_href=format!("/learn/roadmaps/{}", roadmap.id)
+                />
             }
         })
         .collect_view();

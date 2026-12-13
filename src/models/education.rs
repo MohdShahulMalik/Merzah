@@ -3,7 +3,9 @@ use garde::Validate;
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "ssr")]
-use surrealdb::types::{Datetime, RecordId, SurrealValue};
+use surrealdb::types::{Datetime, RecordId, SurrealValue, ToSql};
+#[cfg(feature = "ssr")]
+use crate::utils::datetime::datetime_to_fixed;
 
 // ===== TRACKS =====
 
@@ -249,6 +251,7 @@ pub struct UpdatedCourseRecord {
     pub updated_at: Datetime,
 }
 
+#[cfg_attr(feature = "ssr", derive(SurrealValue))]
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct CourseOnClient {
     pub id: String,
@@ -507,6 +510,14 @@ pub struct UpdatedLessonRecord {
     pub updated_at: Datetime,
 }
 
+#[cfg(feature = "ssr")]
+#[derive(SurrealValue)]
+pub struct ModuleLesson {
+    pub module: RecordId,
+    pub lesson: LessonOnClient,
+}
+
+#[cfg_attr(feature = "ssr", derive(SurrealValue))]
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct LessonOnClient {
     pub id: String,
@@ -543,16 +554,46 @@ pub struct LessonDetail {
 
 // ===== ENROLLMENT & PROGRESS =====
 
+#[cfg(feature = "ssr")]
+#[derive(Debug, Deserialize, SurrealValue)]
+pub struct EnrolledWithCourse {
+    out: Course,
+    enrolled_at: Datetime,
+    progress_percent: f32,
+    last_accessed_at: Option<Datetime>,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct EnrollmentProgress {
     pub course_id: String,
     pub course_title: String,
+    pub short_description: Option<String>,
     pub thumbnail_url: Option<String>,
     pub enrolled_at: DateTime<FixedOffset>,
     pub progress_percent: f32,
     pub completed_lessons: i32,
     pub total_lessons: i32,
     pub last_accessed_at: Option<DateTime<FixedOffset>>,
+}
+
+#[cfg(feature = "ssr")]
+impl EnrollmentProgress {
+    pub fn new(row: EnrolledWithCourse) -> Self {
+        let course = row.out;
+        let available = course.status == CourseStatus::Published && !course.deleted;
+        Self {
+            course_id: course.id.to_sql(),
+            course_title: course.title,
+            short_description: available.then_some(course.short_description),
+            thumbnail_url: course.thumbnail_url,
+            enrolled_at: datetime_to_fixed(row.enrolled_at),
+            progress_percent: row.progress_percent,
+            completed_lessons: ((row.progress_percent / 100.0) * course.lesson_count as f32)
+                .round() as i32,
+            total_lessons: course.lesson_count,
+            last_accessed_at: row.last_accessed_at.map(datetime_to_fixed),
+        }
+    }
 }
 
 // ===== CREATE/UPDATE DTOs =====

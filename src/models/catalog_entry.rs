@@ -1,8 +1,11 @@
 use serde::Deserialize;
 use serde::Serialize;
+#[cfg(feature = "ssr")]
+use surrealdb::types::SurrealValue;
 
 use crate::models::education::CourseOnClient;
 
+#[cfg_attr(feature = "ssr", derive(SurrealValue))]
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct CatalogEntry {
     pub track_id: String,

@@ -8,27 +8,19 @@ use crate::components::sections::ContinueLearningSection;
 use crate::components::sections::FeaturedCoursesSection;
 use crate::components::sections::LearningPathsSection;
 use crate::components::sections::RecommendedCoursesSection;
+use crate::components::sections::learn::featured_courses_section::FEATURED_COUNT;
 use crate::components::sections::learn::recommended_courses_section::{
     category_class, format_duration, instructor_initials,
 };
 use crate::models::catalog_entry::CatalogEntry;
 use crate::server_functions::education::fetch_my_courses;
-use crate::server_functions::education::fetch_track_courses;
-use crate::server_functions::education::fetch_tracks;
+use crate::server_functions::education::fetch_course_catalog;
 use crate::server_functions::education_roadmap::fetch_roadmaps;
 
 #[component]
 pub fn Learn() -> impl IntoView {
     let enrolled = Resource::new(|| (), |_| async move {
         fetch_my_courses()
-            .await
-            .ok()
-            .and_then(|res| res.data)
-            .unwrap_or_default()
-    });
-
-    let tracks = Resource::new(|| (), |_| async move {
-        fetch_tracks()
             .await
             .ok()
             .and_then(|res| res.data)
@@ -43,37 +35,13 @@ pub fn Learn() -> impl IntoView {
             .unwrap_or_default()
     });
 
-    let catalog = Resource::new(
-        move || {
-            tracks
-                .get()
-                .unwrap_or_default()
-                .into_iter()
-                .map(|track| (track.id.clone(), track.name.clone()))
-                .collect::<Vec<_>>()
-        },
-        |pairs: Vec<(String, String)>| async move {
-            let mut entries = Vec::new();
-
-            for (track_id, track_name) in pairs {
-                let courses = fetch_track_courses(track_id.clone())
-                    .await
-                    .ok()
-                    .and_then(|res| res.data)
-                    .unwrap_or_default();
-
-                for course in courses {
-                    entries.push(CatalogEntry::new(
-                        track_id.clone(),
-                        track_name.clone(),
-                        course,
-                    ));
-                }
-            }
-
-            entries
-        },
-    );
+    let catalog = Resource::new(|| (), |_| async move {
+        fetch_course_catalog(None)
+            .await
+            .ok()
+            .and_then(|res| res.data)
+            .unwrap_or_default()
+    });
 
     let filter_groups = vec![
         FilterGroup::new(
@@ -130,25 +98,26 @@ pub fn Learn() -> impl IntoView {
         let category = selection.first().cloned().unwrap_or_else(|| "All".to_string());
         let difficulty = selection.get(1).cloned().unwrap_or_else(|| "All".to_string());
 
-        catalog
-            .get()
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|entry| {
-                let course = &entry.course;
-                let matches_query = query.is_empty()
-                    || entry.track_name.to_lowercase().contains(&query)
-                    || course.title.to_lowercase().contains(&query)
-                    || course.short_description.to_lowercase().contains(&query)
-                    || course.educator_name.to_lowercase().contains(&query);
-                let matches_category = category == default_category
-                    || entry.track_name.eq_ignore_ascii_case(&category);
-                let matches_difficulty = difficulty == default_difficulty
-                    || format!("{:?}", course.level).eq_ignore_ascii_case(&difficulty);
+        catalog.with(|rows| {
+            rows.as_deref().unwrap_or_default()
+                .iter()
+                .filter(|entry| {
+                    let course = &entry.course;
+                    let matches_query = query.is_empty()
+                        || entry.track_name.to_lowercase().contains(&query)
+                        || course.title.to_lowercase().contains(&query)
+                        || course.short_description.to_lowercase().contains(&query)
+                        || course.educator_name.to_lowercase().contains(&query);
+                    let matches_category = category == default_category
+                        || entry.track_name.eq_ignore_ascii_case(&category);
+                    let matches_difficulty = difficulty == default_difficulty
+                        || format!("{:?}", course.level).eq_ignore_ascii_case(&difficulty);
 
-                matches_query && matches_category && matches_difficulty
-            })
-            .collect()
+                    matches_query && matches_category && matches_difficulty
+                })
+                .cloned()
+                .collect()
+        })
     };
 
     view! {
@@ -263,7 +232,12 @@ pub fn Learn() -> impl IntoView {
                                     <p class="text-sm text-foreground-600">"Loading featured courses…"</p>
                                 }>
                                     {move || {
-                                        let entries = catalog.get().unwrap_or_default();
+                                        let entries = catalog.with(|rows| {
+                                            rows.as_deref().unwrap_or_default().iter()
+                                                .take(FEATURED_COUNT)
+                                                .cloned()
+                                                .collect::<Vec<_>>()
+                                        });
                                         view! { <FeaturedCoursesSection catalog=entries /> }
                                     }}
                                 </Suspense>
