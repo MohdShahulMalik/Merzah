@@ -4,6 +4,7 @@ use leptos_router::components::A;
 
 use crate::components::text_input::TextInput;
 use crate::models::{
+    api_responses::ApiResponse,
     auth::{LoginFormData, Platform, RegistrationFormData},
     user::Identifier,
 };
@@ -11,8 +12,33 @@ use crate::server_functions::auth::{
     get_discord_oauth_url, get_google_oauth_url, get_microsoft_oauth_url, login, register,
 };
 
+fn finish_auth(
+    result: Result<ApiResponse<String>, ServerFnError>,
+    pending: RwSignal<bool>,
+    set_error: WriteSignal<String>,
+) {
+    let message = match result {
+        Ok(response) if response.data.is_some() && response.error.is_none() => {
+            if window().location().set_href("/home").is_ok() {
+                return;
+            }
+            "You're signed in. Open the home page to continue.".to_string()
+        }
+        Ok(response) => response
+            .error
+            .unwrap_or_else(|| "Authentication failed. Please try again.".to_string()),
+        Err(_) => "Unable to complete the request. Please try again.".to_string(),
+    };
+    set_error.set(message);
+    pending.set(false);
+}
+
 #[component]
 pub fn Register() -> impl IntoView {
+    let pending = RwSignal::new(false);
+    let (ready, set_ready) = signal(false);
+    Effect::new(move |_| set_ready.set(true));
+
     let (error, set_error) = signal("".to_string());
     let (name_error, set_name_error) = signal(String::new());
     let (password_error, set_password_error) = signal(String::new());
@@ -69,6 +95,9 @@ pub fn Register() -> impl IntoView {
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        if !ready.get_untracked() || pending.get_untracked() {
+            return;
+        }
 
         set_name_error.set(String::new());
         set_identifier_error.set(String::new());
@@ -114,18 +143,9 @@ pub fn Register() -> impl IntoView {
             return;
         }
 
+        pending.set(true);
         spawn_local(async move {
-            match register(registration_form).await {
-                // Do a full page load so the session cookie is sent and the app
-                // re-fetches the authenticated user on the home page.
-                Ok(_) => {
-                    let _ = window().location().set_href("/home");
-                }
-
-                Err(e) => {
-                    set_error.set(format!("Registration Error: {}", e));
-                }
-            }
+            finish_auth(register(registration_form).await, pending, set_error);
         });
     };
 
@@ -167,7 +187,7 @@ pub fn Register() -> impl IntoView {
 
                 </div>
 
-                <form on:submit = on_submit class = "grid gap-3 mb-2 w-full min-w-0">
+                <form method="post" on:submit = on_submit class = "grid gap-3 mb-2 w-full min-w-0">
                     <div class="min-w-0">
                         <h1 class = "text-2xl font-bold">Register</h1>
                         <h2 class = "text-foreground-400">Sign up to get started</h2>
@@ -203,7 +223,10 @@ pub fn Register() -> impl IntoView {
 
                     <button
                         class = "inline-flex min-h-[44px] items-center justify-center bg-indigo-400 hover:bg-indigo-500 transition-colors duration-300 cursor-pointer font-bold text-white py-2 rounded-2xl "
-                        type = "submit">Create Account
+                        disabled=move || !ready.get() || pending.get()
+                        aria-live="polite"
+                        type = "submit">
+                        {move || if pending.get() { "Creating account…" } else { "Create Account" }}
                     </button>
 
                 </form>
@@ -244,12 +267,7 @@ pub fn Register() -> impl IntoView {
                     </button>
                 </div>
 
-                <Show
-                    when = move || !error.get().is_empty()
-                    fallback = view! {<p></p>}
-                >
-                    <p>{error.get()}</p>
-                </Show>
+                <p role="alert">{error}</p>
 
                 <p class = "text-[0.90rem] text-foreground-600 text-center mb-2">"Already have an account?"</p>
                 <A href = "/login" attr:class="block w-full min-w-0">
@@ -267,6 +285,10 @@ pub fn Register() -> impl IntoView {
 
 #[component]
 pub fn Login() -> impl IntoView {
+    let pending = RwSignal::new(false);
+    let (ready, set_ready) = signal(false);
+    Effect::new(move |_| set_ready.set(true));
+
     let (error, set_error) = signal("".to_string());
     let (identifier_error, set_identifier_error) = signal(String::new());
     let (password_error, set_password_error) = signal(String::new());
@@ -321,6 +343,9 @@ pub fn Login() -> impl IntoView {
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        if !ready.get_untracked() || pending.get_untracked() {
+            return;
+        }
 
         // Clear previous errors
         set_identifier_error.set(String::new());
@@ -373,16 +398,9 @@ pub fn Login() -> impl IntoView {
             return;
         }
 
+        pending.set(true);
         spawn_local(async move {
-            match login(login_form).await {
-                // Do a full page load so the session cookie is sent and the app
-                // re-fetches the authenticated user on the home page.
-                Ok(_) => {
-                    let _ = window().location().set_href("/home");
-                }
-
-                Err(e) => set_error.set(format!("Error: {}", e)),
-            }
+            finish_auth(login(login_form).await, pending, set_error);
         });
     };
 
@@ -424,7 +442,7 @@ pub fn Login() -> impl IntoView {
 
                 </div>
 
-                <form on:submit = on_submit class = "grid gap-4 mb-3 w-full min-w-0">
+                <form method="post" on:submit = on_submit class = "grid gap-4 mb-3 w-full min-w-0">
                     <div class="min-w-0">
                         <h1 class = "text-2xl font-bold">"Login"</h1>
                         <h2 class = "text-foreground-400">"Welcome back. please enter your details."</h2>
@@ -456,7 +474,10 @@ pub fn Login() -> impl IntoView {
 
                     <button
                         class = "inline-flex min-h-[44px] items-center justify-center bg-indigo-400 hover:bg-indigo-500 transition-colors duration-300 cursor-pointer font-bold text-white py-2 rounded-2xl "
-                        type = "submit">Login
+                        disabled=move || !ready.get() || pending.get()
+                        aria-live="polite"
+                        type = "submit">
+                        {move || if pending.get() { "Logging in…" } else { "Login" }}
                     </button>
 
 
@@ -498,12 +519,7 @@ pub fn Login() -> impl IntoView {
                     </button>
                 </div>
 
-                <Show
-                    when = move || !error.get().is_empty()
-                    fallback = view! {<p></p>}
-                >
-                    <p>{error.get()}</p>
-                </Show>
+                <p role="alert">{error}</p>
 
                 <div class = "w-full min-w-0">
                     <p class = "text-[0.90rem] text-foreground-600 text-center mb-2">"Don't have an account?"</p>
