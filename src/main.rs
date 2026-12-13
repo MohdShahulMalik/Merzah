@@ -5,6 +5,7 @@
 async fn main() -> std::io::Result<()> {
     use actix_files::Files;
     use actix_web::dev::Service;
+    use actix_web::middleware::Compress;
     use actix_web::*;
     use leptos::config::get_configuration;
     use leptos::prelude::*;
@@ -60,7 +61,11 @@ async fn main() -> std::io::Result<()> {
                 }
             })
             // serve JS/WASM/CSS from `pkg`
-            .service(Files::new("/pkg", format!("{site_root}/pkg")))
+            .service(
+                web::scope("/pkg")
+                    .wrap(Compress::default())
+                    .service(Files::new("", format!("{site_root}/pkg"))),
+            )
             // serve other assets from the `assets` directory
             .service(Files::new("/assets", &site_root))
             // serve the favicon from /favicon.ico

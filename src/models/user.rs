@@ -22,7 +22,7 @@ impl CreateUser {
 }
 
 #[cfg(feature = "ssr")]
-#[derive(Debug, Serialize, Deserialize, SurrealValue)]
+#[derive(Debug, Clone, Serialize, Deserialize, SurrealValue)]
 pub struct User {
     pub id: RecordId,
     pub created_at: Datetime,

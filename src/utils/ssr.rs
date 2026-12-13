@@ -6,7 +6,11 @@ use crate::models::api_responses::ApiResponse;
 #[cfg(feature = "ssr")]
 use crate::models::user::User;
 #[cfg(feature = "ssr")]
-use actix_web::{http::StatusCode, web};
+use actix_web::{HttpMessage, HttpRequest, http::StatusCode, web};
+#[cfg(feature = "ssr")]
+use std::sync::Arc;
+#[cfg(feature = "ssr")]
+use tokio::sync::OnceCell;
 #[cfg(feature = "ssr")]
 use leptos::prelude::use_context;
 #[cfg(feature = "ssr")]
@@ -53,6 +57,23 @@ fn is_direct_api_request(req: &actix_web::HttpRequest) -> bool {
         .any(|(server_fn_path, _)| server_fn_path == path)
 }
 
+// All server functions rendering the same page share one session lookup.
+// The cell belongs to the HTTP request, never to the process or connection.
+#[cfg(feature = "ssr")]
+async fn request_user(
+    req: &HttpRequest,
+    token: &str,
+    db: &Surreal<Client>,
+) -> anyhow::Result<User> {
+    let cell = req
+        .extensions_mut()
+        .get_or_insert_with(Arc::<OnceCell<User>>::default)
+        .clone();
+    cell.get_or_try_init(|| get_user_by_session(token, db))
+        .await
+        .cloned()
+}
+
 #[cfg(feature = "ssr")]
 pub async fn get_authenticated_user_and_context<T>()
 -> Result<(ResponseOptions, Surreal<Client>, User), ApiResponse<T>> {
@@ -89,7 +110,7 @@ pub async fn get_authenticated_user_and_context<T>()
         return Err(ApiResponse::error("You are not logged in".to_string()));
     };
 
-    let user = match get_user_by_session(&session_token, &db).await {
+    let user = match request_user(&req, &session_token, &db).await {
         Ok(user) => user,
         Err(e) => {
             error!(?e, "Failed to get user by session");
@@ -135,7 +156,7 @@ pub async fn get_optional_user_and_context<T>()
     };
 
     let user = match session_token {
-        Some(session_token) => match get_user_by_session(&session_token, &db).await {
+        Some(session_token) => match request_user(&req, &session_token, &db).await {
             Ok(user) => Some(user),
             Err(e) => {
                 error!(?e, "Failed to get user by session");
