@@ -9,6 +9,7 @@ use actix_files::Files;
 use actix_web::dev::Server;
 #[cfg(feature = "ssr")]
 use actix_web::dev::Service;
+#[cfg(feature = "ssr")]
 use actix_web::{App, HttpServer, web};
 #[cfg(feature = "ssr")]
 use leptos::config::{ConfFile, get_configuration};
