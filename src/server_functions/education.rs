@@ -23,7 +23,7 @@ use crate::models::recommended_course_item::RecommendedCourseItem;
 #[cfg(feature = "ssr")]
 use crate::models::education::{
     Course, CourseRecord, EnrolledWithCourse, Lesson, LessonRecord, Module, ModuleRecord, Track,
-    UpdatedCourseRecord, UpdatedLessonRecord, UpdatedModuleRecord,
+    TrackCourseCount, UpdatedCourseRecord, UpdatedLessonRecord, UpdatedModuleRecord,
 };
 use crate::models::education::{
     CourseDetail, CourseLevel, CourseOnClient, CreateCourse as CreateCourseInput,
@@ -109,63 +109,38 @@ pub async fn fetch_tracks() -> Result<ApiResponse<Vec<TrackOnClient>>, ServerFnE
     };
     let responder = ServerResponse::new(response_options);
 
-    let mut response = match db
-        .query("SELECT * FROM tracks WHERE deleted = false ORDER BY sort_order ASC")
+    let result = db
+        .query(
+            r#"SELECT * FROM tracks WHERE deleted = false ORDER BY sort_order ASC;
+               SELECT track, count() AS total FROM courses
+               WHERE status = "published" AND deleted = false GROUP BY track;"#,
+        )
         .await
-    {
-        Ok(res) => res,
+        .and_then(|response| response.check())
+        .and_then(|mut response| {
+            let tracks: Vec<Track> = response.take(0)?;
+            let counts: Vec<TrackCourseCount> = response.take(1)?;
+            Ok((tracks, counts))
+        });
+    let (tracks, counts) = match result {
+        Ok(rows) => rows,
         Err(e) => {
             error!(?e, "Failed to fetch tracks");
             return Ok(responder.internal_server_error("Failed to fetch tracks".to_string()));
         }
     };
 
-    let tracks: Vec<Track> = match response.take(0) {
-        Ok(v) => v,
-        Err(e) => {
-            error!(?e, "Failed to parse tracks from db response");
-            return Ok(responder.internal_server_error("Failed to fetch tracks".to_string()));
-        }
-    };
-    let mut payload = Vec::new();
-
-    for track in tracks {
-        let mut count_response = match db
-            .query(
-                "SELECT count() AS count FROM courses WHERE track = $track AND status = \"published\" AND deleted = false",
-            )
-            .bind(("track", track.id.clone()))
-            .await
-        {
-            Ok(res) => res,
-            Err(e) => {
-                error!(?e, "Failed to fetch course count for track");
-                return Ok(
-                    responder.internal_server_error("Failed to fetch tracks".to_string())
-                );
-            }
-        };
-        let counts: Vec<CountResult> = match count_response.take(0) {
-            Ok(v) => v,
-            Err(e) => {
-                error!(?e, "Failed to parse course count from db response");
-                return Ok(
-                    responder.internal_server_error("Failed to fetch tracks".to_string())
-                );
-            }
-        };
-        let count = counts.first().map(|c| c.count).unwrap_or(0) as usize;
-
-        payload.push(TrackOnClient {
-            id: track.id.to_sql(),
-            name: track.name,
-            slug: track.slug,
-            description: track.description,
-            icon: track.icon,
-            image_url: track.image_url,
-            course_count: count,
-        });
-    }
+    let counts: HashMap<_, _> = counts
+        .into_iter()
+        .map(|row| (row.track, row.total as usize))
+        .collect();
+    let payload = tracks
+        .into_iter()
+        .map(|track| {
+            let count = counts.get(&track.id).copied().unwrap_or_default();
+            TrackOnClient::new(track, count)
+        })
+        .collect();
 
     Ok(responder.ok(payload))
 }
@@ -550,8 +525,16 @@ pub async fn search_courses(
 
     let mut response = match db
         .query(
-            "SELECT id, title, slug, description, short_description, level, thumbnail_url, video_url, duration_minutes, lesson_count, enrollment_count, educator FROM courses WHERE status = \"published\" AND deleted = false FETCH educator",
+            r#"SELECT type::string(id) AS id, title, slug, short_description,
+                      level, thumbnail_url, video_url, duration_minutes, lesson_count,
+                      enrollment_count, educator.display_name AS educator_name
+               FROM courses WHERE status = "published" AND deleted = false
+               AND ($level = NONE OR level = $level)
+               AND string::lowercase(string::join(' ', title, description, short_description, slug))
+                   CONTAINS $keyword"#,
         )
+        .bind(("level", level))
+        .bind(("keyword", keyword))
         .await
     {
         Ok(res) => res,
@@ -560,7 +543,7 @@ pub async fn search_courses(
             return Ok(responder.internal_server_error("Failed to search courses".to_string()));
         }
     };
-    let courses: Vec<CourseWithEducator> = match response.take(0) {
+    let courses: Vec<CourseOnClient> = match response.take(0) {
         Ok(v) => v,
         Err(e) => {
             error!(?e, "Failed to parse searched courses from db response");
@@ -568,34 +551,7 @@ pub async fn search_courses(
         }
     };
 
-    let filtered = courses
-        .into_iter()
-        .filter(|course| {
-            let haystack = format!(
-                "{} {} {} {}",
-                course.title.to_lowercase(),
-                course.description.to_lowercase(),
-                course.short_description.to_lowercase(),
-                course.slug.to_lowercase()
-            );
-            haystack.contains(&keyword) && level.as_ref().map_or(true, |lvl| lvl == &course.level)
-        })
-        .map(|course| CourseOnClient {
-            id: course.id.to_sql(),
-            title: course.title,
-            slug: course.slug,
-            short_description: course.short_description,
-            level: course.level,
-            thumbnail_url: course.thumbnail_url,
-            video_url: course.video_url,
-            duration_minutes: course.duration_minutes,
-            lesson_count: course.lesson_count,
-            enrollment_count: course.enrollment_count,
-            educator_name: course.educator.display_name,
-        })
-        .collect::<Vec<_>>();
-
-    Ok(responder.ok(filtered))
+    Ok(responder.ok(courses))
 }
 
 #[server(input = Json, output = Json, prefix = "/education", endpoint = "enroll")]

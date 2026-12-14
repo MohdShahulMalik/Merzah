@@ -85,6 +85,28 @@ pub struct TrackOnClient {
     pub course_count: usize,
 }
 
+#[cfg(feature = "ssr")]
+#[derive(SurrealValue)]
+pub struct TrackCourseCount {
+    pub track: RecordId,
+    pub total: i64,
+}
+
+#[cfg(feature = "ssr")]
+impl TrackOnClient {
+    pub fn new(track: Track, course_count: usize) -> Self {
+        Self {
+            id: track.id.to_sql(),
+            name: track.name,
+            slug: track.slug,
+            description: track.description,
+            icon: track.icon,
+            image_url: track.image_url,
+            course_count,
+        }
+    }
+}
+
 // ===== COURSES =====
 
 #[cfg_attr(feature = "ssr", derive(SurrealValue))]

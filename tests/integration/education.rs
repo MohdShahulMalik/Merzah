@@ -19,6 +19,8 @@ use surrealdb::types::{Datetime, RecordId, SurrealValue, ToSql};
 
 #[path = "education_benchmark.rs"]
 mod benchmark;
+#[path = "education_catalog.rs"]
+mod catalog;
 
 #[derive(Serialize)]
 struct EmptyBody {}
