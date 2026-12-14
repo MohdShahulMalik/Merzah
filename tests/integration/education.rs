@@ -17,6 +17,9 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use surrealdb::types::{Datetime, RecordId, SurrealValue, ToSql};
 
+#[path = "education_benchmark.rs"]
+mod benchmark;
+
 #[derive(Serialize)]
 struct EmptyBody {}
 
