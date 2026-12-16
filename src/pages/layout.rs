@@ -1,3 +1,4 @@
+use chrono::Utc;
 use leptos::prelude::*;
 use leptos_router::components::Outlet;
 use leptos_router::hooks::use_location;
@@ -7,8 +8,80 @@ use crate::app::{AppState, AppStateStoreFields};
 use crate::components::favorites::use_favorites;
 use crate::components::nav::Nav;
 use crate::models::api_responses::{MixedMosqueResponse, MosqueResponse};
+use crate::models::catalog_entry::CatalogEntry;
+use crate::models::education::EnrollmentProgress;
+use crate::server_functions::education::{fetch_course_catalog, fetch_my_courses};
 use crate::server_functions::events::fetch_users_favorite_mosques_events;
 use crate::server_functions::mosque::{fetch_mosques_for_location, get_favorite_mosque};
+
+pub type Enrollments = Resource<Option<Vec<EnrollmentProgress>>>;
+pub type Catalog = Resource<Vec<CatalogEntry>>;
+
+// Home shows the first five enrollments, so share the same request with
+// Continue Learning. Revalidate when going back up the learning hierarchy,
+// when entering Home, or after a minute on the next route change.
+pub fn learning_visit(path: &str, previous: Option<(bool, i64)>, now: i64) -> Option<(bool, i64)> {
+    let path = path.trim_end_matches('/');
+    if path == "/home" {
+        return Some((true, now));
+    }
+    let index = path == "/learn";
+    if !index && !path.starts_with("/learn/courses/")
+        && !path.starts_with("/learn/lessons/") && !path.starts_with("/learn/roadmaps/")
+    {
+        return None;
+    }
+    let started = previous
+        .filter(|(at_root, start)| (!index || *at_root) && (0..60_000).contains(&(now - start)))
+        .map_or(now, |(_, start)| start);
+    Some((index, started))
+}
+
+fn provide_learning_data() {
+    let path = use_location().pathname;
+    let visit = Memo::new(move |previous: Option<&Option<(bool, i64)>>| {
+        path.with(|path| learning_visit(path, previous.copied().flatten(), Utc::now().timestamp_millis()))
+    });
+    let enrolled = Resource::new(
+        move || visit.get().map(|(_, start)| start),
+        |key| async move {
+            if key.is_none() {
+                return None;
+            }
+            fetch_my_courses()
+                .await
+                .ok()
+                .and_then(|res| res.data)
+        },
+    );
+    provide_context(enrolled);
+
+    // Learn already has the ordered catalog. A direct course visit only
+    // needs three recommendations, and a direct lesson needs neither.
+    let catalog_key = Memo::new(move |previous: Option<&Option<(i64, Option<String>)>>| {
+        let (_, start) = visit.get()?;
+        if path.with(|path| path.trim_end_matches('/') == "/home") {
+            return None;
+        }
+        if path.with(|path| path.trim_end_matches('/') == "/learn") || matches!(previous, Some(Some((stamp, None))) if *stamp == start) {
+            return Some((start, None));
+        }
+        path.with(|path| path.trim_end_matches('/').strip_prefix("/learn/courses/")
+            .map(|id| (start, Some(id.to_string()))))
+    });
+    let catalog = Resource::new(
+        move || catalog_key.get(),
+        |key| async move {
+            let Some((_, id)) = key else { return Vec::new() };
+            fetch_course_catalog(id)
+                .await
+                .ok()
+                .and_then(|res| res.data)
+                .unwrap_or_default()
+        },
+    );
+    provide_context(catalog);
+}
 
 fn mosque_list(response: MixedMosqueResponse) -> Vec<MosqueResponse> {
     match response {
@@ -22,6 +95,7 @@ pub fn AppLayout() -> impl IntoView {
     let state = expect_context::<Store<AppState>>();
     let path = use_location().pathname;
     let favorites = use_favorites();
+    provide_learning_data();
     // Key by the data each route needs, so navigation between consumers
     // reuses the same in-flight request and its result.
     let events = Resource::new(

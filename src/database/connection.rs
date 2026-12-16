@@ -1,9 +1,25 @@
 use dotenvy::dotenv;
 use rustls::crypto::aws_lc_rs;
 use std::env;
+use std::time::Duration;
 use surrealdb::Surreal;
 use surrealdb::engine::remote::ws::{Client, Ws, Wss};
 use surrealdb::opt::auth::Root;
+use tokio::sync::OnceCell;
+use tokio::time::timeout;
+
+pub type ReadFallback = OnceCell<Surreal<Client>>;
+
+// Establish the second socket off the request path. A cold cloud handshake
+// can take longer than the remaining read budget after a primary stall.
+pub async fn warm_read_fallback(cell: &ReadFallback) {
+    if !matches!(
+        timeout(Duration::from_secs(20), cell.get_or_try_init(connect)).await,
+        Ok(Ok(_))
+    ) {
+        tracing::warn!("Read fallback unavailable; will retry on demand");
+    }
+}
 
 pub async fn init_db() -> Surreal<Client> {
     // Both ring (via reqwest) and aws-lc-rs (via surrealdb) are compiled into
@@ -13,6 +29,10 @@ pub async fn init_db() -> Surreal<Client> {
 
     dotenv().ok();
 
+    connect().await.expect("Failed to initialize database")
+}
+
+pub(super) async fn connect() -> anyhow::Result<Surreal<Client>> {
     let db_url = env::var("SURREAL_URL").expect("SURREAL_URL must be set");
     let db_user = env::var("SURREAL_USER").expect("SURREAL_USER must be set");
     let db_pass = env::var("SURREAL_PASS").expect("SURREAL_PASS must be set");
@@ -30,20 +50,17 @@ pub async fn init_db() -> Surreal<Client> {
     let db = match scheme.as_str() {
         "wss" | "https" => Surreal::new::<Wss>(host).await,
         _ => Surreal::new::<Ws>(host).await,
-    }
-    .expect("Failed to connect to database");
+    }?;
 
     db.signin(Root {
         username: db_user,
         password: db_pass,
     })
-    .await
-    .expect("Failed to sign in to database");
+    .await?;
 
     db.use_ns(&db_ns)
         .use_db(&db_name)
-        .await
-        .expect("Failed to use namespace or database");
+        .await?;
 
-    db
+    Ok(db)
 }

@@ -6,6 +6,8 @@ use surrealdb::types::{Datetime, ToSql, SurrealValue};
 #[cfg(feature = "ssr")]
 use tracing::error;
 
+#[cfg(feature = "ssr")]
+use crate::database::read::education_read;
 use crate::models::api_responses::ApiResponse;
 #[cfg(feature = "ssr")]
 use crate::models::gamification::{Achievement, Certificate};
@@ -32,6 +34,41 @@ struct UserStreakWithUser {
     pub user: User,
     pub current_streak: i32,
     pub longest_streak: i32,
+}
+
+// The lesson sidebar only renders three badge names. Resolve the session once
+// and fetch both parts together, without downloading full achievement records.
+#[server(input = Json, output = Json, prefix = "/education", endpoint = "lesson-sidebar")]
+pub async fn fetch_lesson_sidebar() -> Result<ApiResponse<(UserStreakOnClient, Vec<String>)>, ServerFnError> {
+    let (options, db, user) = match get_authenticated_user_and_context().await {
+        Ok(ctx) => ctx,
+        Err(e) => return Ok(e),
+    };
+    let responder = ServerResponse::new(options);
+    let result = education_read(&db, async |db| {
+        db
+            .query(
+                "SELECT current_streak, longest_streak, last_activity_date FROM user_streaks
+                 WHERE user = $user_id LIMIT 1;
+                 SELECT VALUE out.name FROM earned WHERE in = $user_id LIMIT 3;",
+            )
+            .bind(("user_id", user.id.clone()))
+            .await
+            .and_then(|response| response.check())
+            .and_then(|mut response| {
+                let streak: Option<UserStreakOnClient> = response.take(0)?;
+                let badges: Vec<String> = response.take(1)?;
+                Ok((streak.unwrap_or_default(), badges))
+            })
+    })
+    .await;
+    match result {
+        Ok(data) => Ok(responder.ok(data)),
+        Err(e) => {
+            error!(?e, "Failed to fetch lesson sidebar");
+            Ok(responder.internal_server_error("Failed to fetch lesson sidebar".to_string()))
+        }
+    }
 }
 
 #[server(input = Json, output = Json, prefix = "/education", endpoint = "streak")]

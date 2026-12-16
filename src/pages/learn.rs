@@ -1,5 +1,6 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
+use leptos_router::hooks::use_query_map;
 
 use crate::components::cards::CourseCard;
 use crate::components::filters::{FilterGroup, FilterOption, Filters, default_selection};
@@ -13,30 +14,16 @@ use crate::components::sections::learn::recommended_courses_section::{
     category_class, format_duration, instructor_initials,
 };
 use crate::models::catalog_entry::CatalogEntry;
-use crate::server_functions::education::fetch_my_courses;
-use crate::server_functions::education::fetch_course_catalog;
+use crate::pages::layout::{Catalog, Enrollments};
 use crate::server_functions::education_roadmap::fetch_roadmaps;
 
 #[component]
 pub fn Learn() -> impl IntoView {
-    let enrolled = Resource::new(|| (), |_| async move {
-        fetch_my_courses()
-            .await
-            .ok()
-            .and_then(|res| res.data)
-            .unwrap_or_default()
-    });
+    let enrolled = expect_context::<Enrollments>();
+    let catalog = expect_context::<Catalog>();
 
     let roadmaps = Resource::new(|| (), |_| async move {
         fetch_roadmaps()
-            .await
-            .ok()
-            .and_then(|res| res.data)
-            .unwrap_or_default()
-    });
-
-    let catalog = Resource::new(|| (), |_| async move {
-        fetch_course_catalog(None)
             .await
             .ok()
             .and_then(|res| res.data)
@@ -76,7 +63,11 @@ pub fn Learn() -> impl IntoView {
     let default_difficulty = defaults.get(1).cloned().unwrap_or_else(|| "All".to_string());
     let reset_category = default_category.clone();
     let reset_difficulty = default_difficulty.clone();
-    let search = RwSignal::new(String::new());
+    let initial_search = use_query_map()
+        .get_untracked()
+        .get("q")
+        .unwrap_or_default();
+    let search = RwSignal::new(initial_search);
     let active = RwSignal::new(defaults.clone());
 
     let searching = {
@@ -129,6 +120,9 @@ pub fn Learn() -> impl IntoView {
                 active=active
             />
 
+            <Suspense fallback=move || view! {
+                <p class="text-sm text-foreground-600">"Searching courses…"</p>
+            }>
             {move || {
                 if searching() {
                     let matches = filtered_catalog();
@@ -215,7 +209,7 @@ pub fn Learn() -> impl IntoView {
                                 <p class="text-sm text-foreground-600">"Loading your courses…"</p>
                             }>
                                 {move || {
-                                    let courses = enrolled.get().unwrap_or_default();
+                                    let courses = enrolled.get().flatten().unwrap_or_default();
                                     view! { <ContinueLearningSection courses=courses /> }
                                 }}
                             </Suspense>
@@ -256,7 +250,7 @@ pub fn Learn() -> impl IntoView {
                                 }>
                                     {move || {
                                         let path_roadmaps = roadmaps.get().unwrap_or_default();
-                                        let path_enrolled = enrolled.get().unwrap_or_default();
+                                        let path_enrolled = enrolled.get().flatten().unwrap_or_default();
                                         view! {
                                             <LearningPathsSection roadmaps=path_roadmaps enrolled=path_enrolled />
                                         }
@@ -281,6 +275,7 @@ pub fn Learn() -> impl IntoView {
                         .into_any()
                 }
             }}
+            </Suspense>
         </div>
     }
 }

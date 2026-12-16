@@ -6,6 +6,8 @@ use surrealdb::types::{RecordId, ToSql, SurrealValue};
 #[cfg(feature = "ssr")]
 use tracing::error;
 
+#[cfg(feature = "ssr")]
+use crate::database::read::education_read;
 use crate::models::api_responses::ApiResponse;
 #[cfg(feature = "ssr")]
 use crate::models::quiz::{Quiz, QuizQuestion};
@@ -55,49 +57,28 @@ pub async fn fetch_quiz_for_lesson(
         Err(e) => return Ok(e),
     };
 
-    let mut quiz_response = match db
-        .query("SELECT * FROM quizzes WHERE lesson = $lesson_id LIMIT 1")
+    let result = education_read(&db, async |db| {
+        db.query(
+            "LET $quiz = (SELECT * FROM quizzes WHERE lesson = $lesson_id LIMIT 1);
+             SELECT * FROM $quiz;
+             SELECT * FROM quiz_questions WHERE quiz = $quiz[0].id ORDER BY sort_order ASC;",
+        )
         .bind(("lesson_id", lesson_id.clone()))
         .await
-    {
-        Ok(res) => res,
+        .and_then(|response| response.check())
+        .and_then(|mut response| {
+            let quiz: Option<Quiz> = response.take(1)?;
+            let questions: Vec<QuizQuestion> = response.take(2)?;
+            Ok((quiz, questions))
+        })
+    })
+    .await;
+    let (quiz, questions) = match result {
+        Ok((Some(quiz), questions)) => (quiz, questions),
+        Ok((None, _)) => return Ok(responder.not_found("Quiz not found".to_string())),
         Err(e) => {
             error!(?e, "Failed to fetch quiz");
             return Ok(responder.internal_server_error("Failed to fetch quiz".to_string()));
-        }
-    };
-    let quiz: Option<Quiz> = match quiz_response.take(0) {
-        Ok(v) => v,
-        Err(e) => {
-            error!(?e, "Failed to parse quiz");
-            return Ok(responder.internal_server_error("Failed to parse quiz".to_string()));
-        }
-    };
-    let quiz = match quiz {
-        Some(quiz) => quiz,
-        None => return Ok(responder.not_found("Quiz not found".to_string())),
-    };
-
-    let mut question_response = match db
-        .query("SELECT * FROM quiz_questions WHERE quiz = $quiz_id ORDER BY sort_order ASC")
-        .bind(("quiz_id", quiz.id.clone()))
-        .await
-    {
-        Ok(res) => res,
-        Err(e) => {
-            error!(?e, "Failed to fetch quiz questions");
-            return Ok(
-                responder.internal_server_error("Failed to fetch quiz questions".to_string())
-            );
-        }
-    };
-    let questions: Vec<QuizQuestion> = match question_response.take(0) {
-        Ok(v) => v,
-        Err(e) => {
-            error!(?e, "Failed to parse quiz questions");
-            return Ok(
-                responder.internal_server_error("Failed to parse quiz questions".to_string())
-            );
         }
     };
 

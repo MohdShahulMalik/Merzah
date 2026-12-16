@@ -520,6 +520,10 @@ async fn education_public_endpoints_return_expected_data() {
     );
     assert_eq!(lesson_detail.next_lesson_id, None);
     assert_eq!(lesson_detail.course_title, "Fiqh of Prayer");
+    assert!(!lesson_detail.has_quiz);
+    assert_eq!(lesson_detail.module_lessons.len(), 2);
+    assert_eq!(lesson_detail.module_lessons[0].id, lesson_one.id.to_sql());
+    assert_eq!(lesson_detail.module_lessons[1].id, lesson_two.id.to_sql());
 
     let search_url = format!("{}/education/search", addr);
     let search_response = client

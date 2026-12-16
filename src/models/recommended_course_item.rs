@@ -1,8 +1,9 @@
 use serde::Deserialize;
 use serde::Serialize;
 
+use crate::models::education::EnrollmentProgress;
 #[cfg(feature = "ssr")]
-use crate::models::education::{CourseOnClient, EnrollmentProgress};
+use crate::models::education::CourseOnClient;
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 pub struct RecommendedCourseItem {
@@ -37,7 +38,6 @@ impl RecommendedCourseItem {
     }
 }
 
-#[cfg(feature = "ssr")]
 impl RecommendedCourseItem {
     pub fn from_enrollment(progress: &EnrollmentProgress) -> Self {
         Self::new(
@@ -54,6 +54,7 @@ impl RecommendedCourseItem {
         )
     }
 
+    #[cfg(feature = "ssr")]
     pub fn from_course(course: &CourseOnClient) -> Self {
         Self::new(
             course.id.clone(),

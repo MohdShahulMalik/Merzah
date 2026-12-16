@@ -5,14 +5,11 @@ use leptos_router::hooks::use_params_map;
 
 use crate::components::icons::{ClapperboardIcon, ExternalLinkIcon, FileTextIcon, HeadphonesIcon, InboxIcon, BookIcon, PuzzleIcon};
 use crate::models::education::LessonContentType;
-use crate::models::gamification::{AchievementOnClient, UserStreakOnClient};
+use crate::pages::layout::Enrollments;
 use crate::models::quiz::{QuestionType, QuizAnswer, QuizOnClient, QuizSubmission};
 use crate::server_functions::education::complete_lesson;
-use crate::server_functions::education::fetch_course_details;
 use crate::server_functions::education::fetch_lesson_details;
-use crate::server_functions::education::fetch_my_courses;
-use crate::server_functions::education_gamification::fetch_achievements;
-use crate::server_functions::education_gamification::fetch_streak;
+use crate::server_functions::education_gamification::fetch_lesson_sidebar;
 use crate::server_functions::education_quiz::fetch_quiz_for_lesson;
 use crate::server_functions::education_quiz::submit_quiz;
 
@@ -123,52 +120,11 @@ pub fn LessonPage() -> impl IntoView {
         },
     );
 
-    let my_courses = Resource::new(
-        move || lesson_id(),
-        |_lesson_id: String| async move {
-            fetch_my_courses()
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .unwrap_or_default()
-        },
-    );
-
-    let streak = Resource::new(
+    let my_courses = expect_context::<Enrollments>();
+    let sidebar = Resource::new(
         || (),
         |_| async move {
-            fetch_streak()
-                .await
-                .ok()
-                .and_then(|res| res.data)
-        },
-    );
-
-    let achievements = Resource::new(
-        || (),
-        |_| async move {
-            fetch_achievements()
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .unwrap_or_default()
-        },
-    );
-
-    let course_modules = Resource::new(
-        move || {
-            lesson
-                .get()
-                .flatten()
-                .map(|detail| detail.course_id.clone())
-                .unwrap_or_default()
-        },
-        |course_id: String| async move {
-            if course_id.is_empty() {
-                return None;
-            }
-
-            fetch_course_details(course_id)
+            fetch_lesson_sidebar()
                 .await
                 .ok()
                 .and_then(|res| res.data)
@@ -176,13 +132,13 @@ pub fn LessonPage() -> impl IntoView {
     );
 
     let quiz = Resource::new(
-        move || lesson_id(),
-        |lesson_id: String| async move {
-            if lesson_id.is_empty() {
+        lesson_id,
+        move |id| async move {
+            let detail = lesson.await?;
+            if !detail.has_quiz || detail.id != id {
                 return None;
             }
-
-            fetch_quiz_for_lesson(lesson_id)
+            fetch_quiz_for_lesson(detail.id)
                 .await
                 .ok()
                 .and_then(|res| res.data)
@@ -191,7 +147,7 @@ pub fn LessonPage() -> impl IntoView {
 
     let completing = RwSignal::new(false);
     let complete_error = RwSignal::new(None::<String>);
-    let completed = RwSignal::new(false);
+    let completed = RwSignal::new(None::<String>);
     let quiz_answers = RwSignal::new(std::collections::HashMap::<String, String>::new());
     let quiz_submitting = RwSignal::new(false);
     let quiz_result = RwSignal::new(None::<Result<(i32, i32), String>>);
@@ -207,12 +163,16 @@ pub fn LessonPage() -> impl IntoView {
         complete_error.set(None);
 
         spawn_local(async move {
-            match complete_lesson(id).await {
+            match complete_lesson(id.clone()).await {
                 Ok(response) => {
                     if let Some(error) = response.error {
                         complete_error.set(Some(error));
                     } else {
-                        completed.set(true);
+                        my_courses.refetch();
+                        if !completed.is_disposed() {
+                            completed.set(Some(id));
+                            sidebar.refetch();
+                        }
                     }
                 }
                 Err(e) => complete_error.set(Some(e.to_string())),
@@ -324,13 +284,15 @@ pub fn LessonPage() -> impl IntoView {
                         }
                         Some(detail) => {
                             let course_href = format!("/learn/courses/{}", detail.course_id);
-                            let is_enrolled = my_courses
-                                .get()
-                                .unwrap_or_default()
-                                .iter()
-                                .any(|row| row.course_id == detail.course_id);
+                            let enrollment_id = detail.course_id.clone();
+                            let completion_id = detail.id.clone();
                             let lesson_completed_on_server = detail.is_completed;
-                            let is_complete = move || lesson_completed_on_server || completed.get();
+                            let is_complete = Memo::new(move |_| {
+                                lesson_completed_on_server
+                                    || completed.with(|id| id.as_ref() == Some(&completion_id))
+                            });
+                            let enrollment_href = course_href.clone();
+                            let completion_next = detail.next_lesson_id.clone();
                             let video_url = detail.video_url.clone();
                             let audio_url = detail.audio_url.clone();
                             let thumbnail_url = detail.thumbnail_url.clone();
@@ -345,7 +307,6 @@ pub fn LessonPage() -> impl IntoView {
                             let content_type_icon = content_type_icon(&detail.content_type);
                             let course_title = detail.course_title.clone();
                             let module_title = detail.module_title.clone();
-                            let module_id = detail.module_id.clone();
 
                             view! {
                                 <article class="mx-auto w-full max-w-[68rem] min-w-0 space-y-6">
@@ -377,7 +338,7 @@ pub fn LessonPage() -> impl IntoView {
                                                             <span class="inline-flex items-center gap-[0.35rem] rounded-lg border border-stroke-muted bg-surface-800 px-3 py-[0.3rem] text-xs font-semibold text-foreground-600">{clock}</span>
                                                         }
                                                     })}
-                                                {is_complete()
+                                                {move || is_complete.get()
                                                     .then(|| {
                                                         view! { <span class="inline-flex items-center gap-[0.35rem] rounded-lg bg-emerald-100 px-3 py-[0.3rem] text-xs font-semibold text-emerald-700">"Completed"</span> }
                                                     })}
@@ -510,8 +471,12 @@ pub fn LessonPage() -> impl IntoView {
                                             <section class="min-w-0 space-y-2">
                                                 <h2 class="text-lg font-bold text-foreground-900">"Completion"</h2>
 
-                                                {if is_enrolled {
-                                                    if is_complete() {
+                                                <Suspense fallback=|| view! { <p>"Loading your courses…"</p> }>
+                                                {move || {
+                                                let is_enrolled = my_courses.with(|rows| rows.as_ref().and_then(Option::as_deref).unwrap_or_default()
+                                                    .iter().any(|row| row.course_id == enrollment_id));
+                                                if is_enrolled {
+                                                    if is_complete.get() {
                                                         view! {
                                                             <div class="relative overflow-hidden rounded-2xl border border-stroke-muted bg-surface-700 px-[1.25rem] py-[1.1rem] shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
                                                                 <p class="text-[0.68rem] font-extrabold uppercase tracking-[0.16em] text-emerald-700">"Completed"</p>
@@ -525,7 +490,7 @@ pub fn LessonPage() -> impl IntoView {
                                                                         "Lesson completed — nice work."
                                                                     </p>
                                                                 </div>
-                                                                {next_lesson_id
+                                                                {completion_next
                                                                     .clone()
                                                                     .map(|next| {
                                                                         view! {
@@ -575,7 +540,7 @@ pub fn LessonPage() -> impl IntoView {
                                                                 "You're previewing this lesson. Enroll to save progress, keep your streak and earn badges."
                                                             </p>
                                                             <A
-                                                                href=course_href.clone()
+                                                                href=enrollment_href.clone()
                                                                 attr:class="inline-flex items-center justify-center gap-2 min-h-11 px-[1.15rem] rounded-xl font-bold text-[0.9rem] border border-transparent bg-indigo-400 text-white no-underline transition-[background-color,border-color,color,transform,box-shadow] duration-200 hover:bg-indigo-500 hover:no-underline disabled:cursor-not-allowed disabled:opacity-[0.65] mt-3 w-full sm:w-auto"
                                                             >
                                                                 "Go to course to enroll"
@@ -583,9 +548,12 @@ pub fn LessonPage() -> impl IntoView {
                                                         </div>
                                                     }
                                                     .into_any()
+                                                }
                                                 }}
+                                                </Suspense>
                                             </section>
 
+                                            <Suspense fallback=|| ()>
                                             {move || {
                                                 quiz
                                                     .get()
@@ -696,6 +664,7 @@ pub fn LessonPage() -> impl IntoView {
                                                         }
                                                     })
                                             }}
+                                            </Suspense>
 
                                             <nav class="grid gap-3 sm:grid-cols-2">
                                                 {prev_lesson_id
@@ -725,11 +694,12 @@ pub fn LessonPage() -> impl IntoView {
                                         </div>
 
                                         <aside class="min-w-0 space-y-4">
+                                            <Suspense fallback=|| ()>
                                             {move || {
-                                                streak
+                                                sidebar
                                                     .get()
                                                     .flatten()
-                                                    .map(|streak_data: UserStreakOnClient| {
+                                                    .map(|(streak_data, earned)| {
                                                         view! {
                                                             <section class="min-w-0 rounded-2xl border border-stroke-muted bg-surface-700 p-[1.1rem_1.15rem] shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
                                                                 <p class="text-[0.7rem] font-bold uppercase tracking-[0.18em] text-foreground-600">"Your streak"</p>
@@ -748,13 +718,7 @@ pub fn LessonPage() -> impl IntoView {
                                                                         </p>
                                                                     </div>
                                                                 </div>
-                                                                {let earned = achievements
-                                                                    .get()
-                                                                    .unwrap_or_default()
-                                                                    .into_iter()
-                                                                    .filter(|achievement| achievement.earned_at.is_some())
-                                                                    .take(3)
-                                                                    .collect::<Vec<AchievementOnClient>>();
+                                                                {
                                                                     if earned.is_empty() {
                                                                         view! {
                                                                             <p class="mt-3 text-xs text-foreground-600">
@@ -769,7 +733,7 @@ pub fn LessonPage() -> impl IntoView {
                                                                                     .into_iter()
                                                                                     .map(|achievement| {
                                                                                         view! {
-                                                                                            <span class="min-w-0 flex-1 truncate rounded-lg bg-indigo-100 dark:bg-white/10 p-[0.5rem_0.35rem] text-center text-[0.66rem] font-bold text-indigo-700">{achievement.name.clone()}</span>
+                                                                                            <span class="min-w-0 flex-1 truncate rounded-lg bg-indigo-100 dark:bg-white/10 p-[0.5rem_0.35rem] text-center text-[0.66rem] font-bold text-indigo-700">{achievement}</span>
                                                                                         }
                                                                                     })
                                                                                     .collect_view()}
@@ -777,104 +741,89 @@ pub fn LessonPage() -> impl IntoView {
                                                                         }
                                                                         .into_any()
                                                                     }}
-                                                                />
                                                             </section>
                                                         }
                                                     })
                                             }}
+                                            </Suspense>
 
-                                            {move || {
-                                                course_modules
-                                                    .get()
-                                                    .flatten()
-                                                    .and_then(|course_detail| {
-                                                        course_detail
-                                                            .modules
-                                                            .into_iter()
-                                                            .find(|module| module.id == module_id)
-                                                    })
-                                                    .map(|module| {
-                                                        let module_total = module.lessons.len();
-                                                        let module_done = module
-                                                            .lessons
-                                                            .iter()
-                                                            .filter(|lesson| lesson.is_completed)
-                                                            .count();
-                                                        let module_progress = if module_total > 0 {
-                                                            (module_done as f32 / module_total as f32 * 100.0).round() as i32
-                                                        } else {
-                                                            0
-                                                        };
-                                                        let module_title = module.title.clone();
+                                            {
+                                                let module_total = detail.module_lessons.len();
+                                                let module_done = detail.module_lessons.iter()
+                                                    .filter(|lesson| lesson.is_completed)
+                                                    .count();
+                                                let module_progress = if module_total > 0 {
+                                                    (module_done as f32 / module_total as f32 * 100.0).round() as i32
+                                                } else {
+                                                    0
+                                                };
 
-                                                        view! {
-                                                            <section class="min-w-0 rounded-2xl border border-stroke-muted bg-surface-700 p-[1.1rem_1.15rem] shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
-                                                                <p class="text-[0.7rem] font-bold uppercase tracking-[0.18em] text-foreground-600">
-                                                                    {format!("Module · {module_title}")}
-                                                                </p>
-                                                                <ol class="mt-3 grid grid-cols-1 gap-1.5 text-sm">
-                                                                    {module
-                                                                        .lessons
-                                                                        .into_iter()
-                                                                        .enumerate()
-                                                                        .map(|(index, lesson)| {
-                                                                            let lesson_id = lesson.id.clone();
-                                                                            let href = format!("/learn/lessons/{lesson_id}");
-                                                                            let lesson_is_done = lesson.is_completed;
-                                                                            let lesson_is_current = !lesson_is_done && lesson.id == detail.id;
+                                                view! {
+                                                    <section class="min-w-0 rounded-2xl border border-stroke-muted bg-surface-700 p-[1.1rem_1.15rem] shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
+                                                        <p class="text-[0.7rem] font-bold uppercase tracking-[0.18em] text-foreground-600">
+                                                            {format!("Module · {module_title}")}
+                                                        </p>
+                                                        <ol class="mt-3 grid grid-cols-1 gap-1.5 text-sm">
+                                                            {detail.module_lessons
+                                                                .into_iter()
+                                                                .enumerate()
+                                                                .map(|(index, lesson)| {
+                                                                    let lesson_id = lesson.id.clone();
+                                                                    let href = format!("/learn/lessons/{lesson_id}");
+                                                                    let lesson_is_done = lesson.is_completed;
+                                                                    let lesson_is_current = !lesson_is_done && lesson.id == detail.id;
 
-                                                                            view! {
-                                                                                <li>
-                                                                                    <A
-                                                                                        href=href
-                                                                                        attr:class=if lesson_is_current {
-                                                                                            "flex min-w-0 items-center gap-2 rounded-lg bg-indigo-100 dark:bg-white/10 px-2 py-1.5 no-underline"
-                                                                                        } else {
-                                                                                            "flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 no-underline"
-                                                                                        }
-                                                                                    >
-                                                                                        {if lesson_is_done {
-                                                                                            view! {
-                                                                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" class="text-emerald-700" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                                                                                    <path d="M20 6 9 17l-5-5" />
-                                                                                                </svg>
-                                                                                            }
-                                                                                            .into_any()
-                                                                                        } else if lesson_is_current {
-                                                                                            view! { <span class="inline-block size-2.5 flex-none rounded-full bg-indigo-500" aria-hidden="true"></span> }
-                                                                                            .into_any()
-                                                                                        } else {
-                                                                                            view! { <span class="inline-block size-[0.62rem] rounded-full border-2 border-stroke-muted" aria-hidden="true"></span> }
-                                                                                            .into_any()
-                                                                                        }}
-                                                                                        <span class="min-w-0 flex-1 truncate text-foreground-600">
-                                                                                            {format!("{}. {}", index + 1, lesson.title)}
-                                                                                        </span>
-                                                                                        <span class="ml-auto whitespace-nowrap text-xs text-foreground-600">
-                                                                                            {format!("{} min", lesson.duration_minutes)}
-                                                                                        </span>
-                                                                                    </A>
-                                                                                </li>
-                                                                            }
-                                                                        })
-                                                                        .collect_view()}
-                                                                </ol>
-                                                                <div class="h-[0.4rem] overflow-hidden rounded-md bg-gray-200 mt-3">
-                                                                    <i class="block h-full bg-indigo-400" style=format!("width: {module_progress}%")></i>
-                                                                </div>
-                                                                <p class="mt-1 text-xs text-foreground-600">
-                                                                    {format!("Module progress · {module_done} of {module_total} done")}
-                                                                </p>
-                                                                <A
-                                                                    href=course_href.clone()
-                                                                    attr:class="mt-2 inline-flex text-xs font-semibold text-sky-600 transition duration-300 ease-out hover:text-sky-700 hover:underline dark:text-sky-400 dark:hover:text-sky-300"
-                                                                >
-                                                                    "Back to course"
-                                                                </A>
-                                                            </section>
-                                                        }
-                                                    })
-                                            }}
+                                                                    view! {
+                                                                        <li>
+                                                                            <A
+                                                                                href=href
+                                                                                attr:class=if lesson_is_current {
+                                                                                    "flex min-w-0 items-center gap-2 rounded-lg bg-indigo-100 dark:bg-white/10 px-2 py-1.5 no-underline"
+                                                                                } else {
+                                                                                    "flex min-w-0 items-center gap-2 rounded-lg px-2 py-1.5 no-underline"
+                                                                                }
+                                                                            >
+                                                                                {if lesson_is_done {
+                                                                                    view! {
+                                                                                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" class="text-emerald-700" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                                                                            <path d="M20 6 9 17l-5-5" />
+                                                                                        </svg>
+                                                                                    }
+                                                                                    .into_any()
+                                                                                } else if lesson_is_current {
+                                                                                    view! { <span class="inline-block size-2.5 flex-none rounded-full bg-indigo-500" aria-hidden="true"></span> }
+                                                                                    .into_any()
+                                                                                } else {
+                                                                                    view! { <span class="inline-block size-[0.62rem] rounded-full border-2 border-stroke-muted" aria-hidden="true"></span> }
+                                                                                    .into_any()
+                                                                                }}
+                                                                                <span class="min-w-0 flex-1 truncate text-foreground-600">
+                                                                                    {format!("{}. {}", index + 1, lesson.title)}
+                                                                                </span>
+                                                                                <span class="ml-auto whitespace-nowrap text-xs text-foreground-600">
+                                                                                    {format!("{} min", lesson.duration_minutes)}
+                                                                                </span>
+                                                                            </A>
+                                                                        </li>
+                                                                    }
+                                                                })
+                                                                .collect_view()}
+                                                        </ol>
+                                                        <div class="h-[0.4rem] overflow-hidden rounded-md bg-gray-200 mt-3">
+                                                            <i class="block h-full bg-indigo-400" style=format!("width: {module_progress}%")></i>
+                                                        </div>
+                                                        <p class="mt-1 text-xs text-foreground-600">
+                                                            {format!("Module progress · {module_done} of {module_total} done")}
+                                                        </p>
+                                                        <A
+                                                            href=course_href.clone()
+                                                            attr:class="mt-2 inline-flex text-xs font-semibold text-sky-600 transition duration-300 ease-out hover:text-sky-700 hover:underline dark:text-sky-400 dark:hover:text-sky-300"
+                                                        >
+                                                            "Back to course"
+                                                        </A>
+                                                    </section>
+                                                }
+                                            }
                                         </aside>
                                     </div>
                                 </article>

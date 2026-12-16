@@ -6,6 +6,8 @@ use surrealdb::types::{RecordId, ToSql, SurrealValue};
 #[cfg(feature = "ssr")]
 use tracing::error;
 
+#[cfg(feature = "ssr")]
+use crate::database::read::education_read;
 use crate::models::api_responses::ApiResponse;
 #[cfg(feature = "ssr")]
 use crate::models::education::Course;
@@ -54,16 +56,19 @@ pub async fn fetch_roadmaps() -> Result<ApiResponse<Vec<RoadmapOnClient>>, Serve
     };
     let responder = ServerResponse::new(response_options);
 
-    let mut response = match db
-        .query(
-            r#"SELECT type::string(id) AS id, title, slug, description, image_url,
-                      difficulty, estimated_weeks, created_at,
-                      (SELECT VALUE type::string(out) FROM roadmap_courses
-                       WHERE in = $parent.id) AS course_ids
-               FROM roadmaps WHERE status = "published" AND deleted = false
-               ORDER BY created_at DESC"#,
-        )
-        .await
+    let mut response = match education_read(&db, async |db| {
+        db
+            .query(
+                r#"SELECT type::string(id) AS id, title, slug, description, image_url,
+                          difficulty, estimated_weeks, created_at,
+                          (SELECT VALUE type::string(out) FROM roadmap_courses
+                           WHERE in = $parent.id) AS course_ids
+                   FROM roadmaps WHERE status = "published" AND deleted = false
+                   ORDER BY created_at DESC"#,
+            )
+            .await
+    })
+    .await
     {
         Ok(response) => response,
         Err(e) => {
@@ -106,43 +111,28 @@ pub async fn fetch_roadmap_detail(
         Err(e) => return Ok(e),
     };
 
-    let roadmap: Option<Roadmap> = match db
-        .select(roadmap_id.clone())
+    let result = education_read(&db, async |db| {
+        db.query(
+            r#"SELECT * FROM roadmaps WHERE id = $id AND status = "published" AND deleted = false;
+               SELECT out, sort_order, is_required, note FROM roadmap_courses
+               WHERE in = $id ORDER BY sort_order ASC FETCH out;"#,
+        )
+        .bind(("id", roadmap_id.clone()))
         .await
-    {
-        Ok(roadmap) => roadmap,
+        .and_then(|response| response.check())
+        .and_then(|mut response| {
+            let roadmap: Option<Roadmap> = response.take(0)?;
+            let courses: Vec<RoadmapCourseWithCourse> = response.take(1)?;
+            Ok((roadmap, courses))
+        })
+    })
+    .await;
+    let (roadmap, courses) = match result {
+        Ok((Some(roadmap), courses)) => (roadmap, courses),
+        Ok((None, _)) => return Ok(responder.not_found("Roadmap not found".to_string())),
         Err(e) => {
             error!(?e, "Failed to fetch roadmap");
-            return Ok(responder.internal_server_error(
-                "Failed to fetch roadmap".to_string(),
-            ));
-        }
-    };
-    let roadmap = match roadmap {
-        Some(roadmap) if roadmap.status == RoadmapStatus::Published && !roadmap.deleted => roadmap,
-        _ => return Ok(responder.not_found("Roadmap not found".to_string())),
-    };
-
-    let mut courses_response = match db
-        .query("SELECT out, sort_order, is_required, note FROM roadmap_courses WHERE in = $roadmap_id ORDER BY sort_order ASC FETCH out")
-        .bind(("roadmap_id", roadmap_id))
-        .await
-    {
-        Ok(response) => response,
-        Err(e) => {
-            error!(?e, "Failed to fetch roadmap courses");
-            return Ok(responder.internal_server_error(
-                "Failed to fetch roadmap".to_string(),
-            ));
-        }
-    };
-    let courses: Vec<RoadmapCourseWithCourse> = match courses_response.take(0) {
-        Ok(courses) => courses,
-        Err(e) => {
-            error!(?e, "Failed to parse roadmap courses");
-            return Ok(responder.internal_server_error(
-                "Failed to fetch roadmap".to_string(),
-            ));
+            return Ok(responder.internal_server_error("Failed to fetch roadmap".to_string()));
         }
     };
 

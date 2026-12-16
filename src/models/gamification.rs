@@ -27,7 +27,7 @@ pub struct UserStreak {
 }
 
 #[cfg_attr(feature = "ssr", derive(SurrealValue))]
-#[derive(Debug, Serialize, Deserialize, Clone)]
+#[derive(Debug, Default, Serialize, Deserialize, Clone)]
 pub struct UserStreakOnClient {
     pub current_streak: i32,
     pub longest_streak: i32,

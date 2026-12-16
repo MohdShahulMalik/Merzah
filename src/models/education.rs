@@ -572,6 +572,10 @@ pub struct LessonDetail {
     pub is_completed: bool,
     pub next_lesson_id: Option<String>,
     pub prev_lesson_id: Option<String>,
+    #[serde(default)]
+    pub module_lessons: Vec<LessonOnClient>,
+    #[serde(default)]
+    pub has_quiz: bool,
 }
 
 // ===== ENROLLMENT & PROGRESS =====

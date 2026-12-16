@@ -5,7 +5,7 @@ use leptos_router::hooks::use_params_map;
 
 use crate::components::icons::{CalendarIcon, CompassIcon, LibraryIcon, LightbulbIcon, MapIcon, SparklesIcon, TargetIcon};
 use crate::models::education::EnrollmentProgress;
-use crate::server_functions::education::fetch_my_courses;
+use crate::pages::layout::{Catalog, Enrollments};
 use crate::server_functions::education_roadmap::fetch_roadmap_detail;
 use crate::server_functions::education_roadmap::start_roadmap;
 
@@ -46,18 +46,8 @@ pub fn LearningPathDetailPage() -> impl IntoView {
         },
     );
 
-    let my_courses = Resource::new(
-        move || roadmap_id(),
-        |_roadmap_id: String| async move {
-            fetch_my_courses()
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .unwrap_or_default()
-        },
-    );
-
-    let refetched_enrolled = RwSignal::new(None::<Vec<EnrollmentProgress>>);
+    let my_courses = expect_context::<Enrollments>();
+    let catalog = expect_context::<Catalog>();
     let starting = RwSignal::new(false);
     let start_error = RwSignal::new(None::<String>);
 
@@ -77,17 +67,8 @@ pub fn LearningPathDetailPage() -> impl IntoView {
                     if let Some(error) = response.error {
                         start_error.set(Some(error));
                     } else {
-                        match fetch_my_courses().await {
-                            Ok(courses_response) => match courses_response.data {
-                                Some(rows) => refetched_enrolled.set(Some(rows)),
-                                None => {
-                                    if let Some(error) = courses_response.error {
-                                        start_error.set(Some(error));
-                                    }
-                                }
-                            },
-                            Err(e) => start_error.set(Some(e.to_string())),
-                        }
+                        my_courses.refetch();
+                        catalog.refetch();
                     }
                 }
                 Err(e) => start_error.set(Some(e.to_string())),
@@ -169,11 +150,7 @@ pub fn LearningPathDetailPage() -> impl IntoView {
                                 .iter()
                                 .map(|course| course.course_id.clone())
                                 .collect::<Vec<_>>();
-                            let enrolled_rows = refetched_enrolled
-                                .get()
-                                .or_else(|| my_courses.get())
-                                .unwrap_or_default();
-                            let percent = path_progress(&course_ids, &enrolled_rows);
+
                             let hero_image = detail.image_url.clone();
 
                             view! {
@@ -235,7 +212,8 @@ pub fn LearningPathDetailPage() -> impl IntoView {
                                                 </div>
 
                                                 <div class="min-w-0 rounded-2xl bg-black/5 p-4 ring-1 ring-black/5 sm:p-5 dark:bg-white/5 dark:ring-white/10">
-                                                    {match percent {
+                                                    <Suspense fallback=|| view! { <p>"Loading your courses…"</p> }>
+                                                    {move || match my_courses.with(|rows| path_progress(&course_ids, rows.as_ref().and_then(Option::as_deref).unwrap_or_default())) {
                                                         Some(value) => {
                                                             view! {
                                                                 <div class="min-w-0 space-y-3">
@@ -295,6 +273,7 @@ pub fn LearningPathDetailPage() -> impl IntoView {
                                                                 .into_any()
                                                         }
                                                     }}
+                                                    </Suspense>
                                                 </div>
                                             </div>
                                         </div>

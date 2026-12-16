@@ -7,9 +7,7 @@ use crate::components::icons::{BookOpenIcon, SearchXIcon, SproutIcon};
 use crate::models::education::LessonContentType;
 use crate::server_functions::education::enroll_course;
 use crate::server_functions::education::fetch_course_details;
-use crate::server_functions::education::fetch_course_progress;
-use crate::server_functions::education::fetch_my_courses;
-use crate::server_functions::education::fetch_course_catalog;
+use crate::pages::layout::{Catalog, Enrollments};
 
 const NOT_LOGGED_IN: &str = "You are not logged in";
 
@@ -73,26 +71,8 @@ pub fn CourseDetailPage() -> impl IntoView {
         },
     );
 
-    let my_courses = Resource::new(
-        move || course_id(),
-        |_course_id: String| async move {
-            fetch_my_courses()
-                .await
-                .ok()
-                .and_then(|res| res.data)
-                .unwrap_or_default()
-        },
-    );
-
-    let recommendations = Resource::new(course_id, |id| async move {
-        fetch_course_catalog(Some(id))
-            .await
-            .ok()
-            .and_then(|res| res.data)
-            .unwrap_or_default()
-    });
-
-    let local_progress = RwSignal::new(None::<f32>);
+    let my_courses = expect_context::<Enrollments>();
+    let catalog = expect_context::<Catalog>();
     let enrolling = RwSignal::new(false);
     let enroll_error = RwSignal::new(None::<String>);
 
@@ -107,24 +87,13 @@ pub fn CourseDetailPage() -> impl IntoView {
         enroll_error.set(None);
 
         spawn_local(async move {
-            match enroll_course(id.clone()).await {
+            match enroll_course(id).await {
                 Ok(response) => {
                     if let Some(error) = response.error {
                         enroll_error.set(Some(error));
                     } else {
-                        match fetch_course_progress(id).await {
-                            Ok(progress_response) => match progress_response.data {
-                                Some(progress) => local_progress.set(Some(progress.progress_percent)),
-                                None => {
-                                    if let Some(error) = progress_response.error {
-                                        enroll_error.set(Some(error));
-                                    } else {
-                                        local_progress.set(Some(0.0));
-                                    }
-                                }
-                            },
-                            Err(e) => enroll_error.set(Some(e.to_string())),
-                        }
+                        my_courses.refetch();
+                        catalog.refetch();
                     }
                 }
                 Err(e) => enroll_error.set(Some(e.to_string())),
@@ -202,17 +171,12 @@ pub fn CourseDetailPage() -> impl IntoView {
                             let thumbnail = detail.thumbnail_url.clone();
                             let educator_name = detail.educator.display_name.clone();
                             let educator_initials = initials(&educator_name);
-                            let modules = detail.modules.clone();
+                            let modules = detail.modules;
                             let module_count = modules.len();
                             let lesson_total = modules
                                 .iter()
                                 .map(|module| module.lessons.len())
                                 .sum::<usize>();
-                            let completed_lessons = modules
-                                .iter()
-                                .flat_map(|module| module.lessons.iter())
-                                .filter(|lesson| lesson.is_completed)
-                                .count();
                             let has_preview = modules
                                 .iter()
                                 .flat_map(|module| module.lessons.iter())
@@ -246,16 +210,8 @@ pub fn CourseDetailPage() -> impl IntoView {
                             let module_label = module_count.to_string();
                             let enrolled_label = detail.enrollment_count.to_string();
                             let level_label = format!("{:?}", detail.level);
-                            let enrollment_progress = my_courses.with(|rows| {
-                                rows.as_ref()?.iter().find(|row| row.course_id == detail.id).cloned()
-                            });
-                            let percent = local_progress
-                                .get()
-                                .or_else(|| enrollment_progress.as_ref().map(|row| row.progress_percent))
-                                .map(|value| value.clamp(0.0, 100.0));
-                            let (completed_label, total_label) = enrollment_progress
-                                .map(|row| (row.completed_lessons, row.total_lessons as i32))
-                                .unwrap_or((completed_lessons as i32, lesson_total as i32));
+                            let enrollment_id = detail.id.clone();
+                            let recommendation_id = detail.id.clone();
 
                             view! {
                                 <article class="mx-auto w-full max-w-[68rem] min-w-0 space-y-6">
@@ -327,8 +283,14 @@ pub fn CourseDetailPage() -> impl IntoView {
                                     <section class="space-y-2">
                                         <h2 class="text-lg font-bold text-foreground-900">"Enrollment"</h2>
 
-                                        {match percent {
-                                            Some(value) if value >= 100.0 => {
+                                        <Suspense fallback=|| view! { <p>"Loading your courses…"</p> }>
+                                        {move || {
+                                            let progress = my_courses.with(|rows| {
+                                                rows.as_ref()?.as_ref()?.iter().find(|row| row.course_id == enrollment_id)
+                                                    .map(|row| (row.progress_percent.clamp(0.0, 100.0), row.completed_lessons, row.total_lessons))
+                                            });
+                                            match progress {
+                                            Some((value, completed_label, total_label)) if value >= 100.0 => {
                                                 view! {
                                                     <div class="relative overflow-hidden rounded-2xl border border-stroke-muted bg-surface-700 px-[1.25rem] py-[1.1rem] shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
                                                         <p class="text-[0.68rem] font-extrabold uppercase tracking-[0.16em] text-emerald-700">"Completed"</p>
@@ -358,7 +320,7 @@ pub fn CourseDetailPage() -> impl IntoView {
                                                 }
                                                 .into_any()
                                             }
-                                            Some(value) => {
+                                            Some((value, completed_label, total_label)) => {
                                                 view! {
                                                     <div class="relative overflow-hidden rounded-2xl border border-stroke-muted bg-surface-700 px-[1.25rem] py-[1.1rem] shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
                                                         <p class="text-[0.68rem] font-extrabold uppercase tracking-[0.16em] text-indigo-600">"Enrolled · in progress"</p>
@@ -367,7 +329,7 @@ pub fn CourseDetailPage() -> impl IntoView {
                                                                 <h3 class="text-base font-bold text-foreground-900">
                                                                     {format!("{value:.0}% complete")}
                                                                 </h3>
-                                                                {next_lesson_title
+                                                                {next_lesson_title.clone()
                                                                     .map(|next| {
                                                                         view! {
                                                                             <p class="mt-1 break-words text-sm text-foreground-600">
@@ -382,7 +344,7 @@ pub fn CourseDetailPage() -> impl IntoView {
                                                                     {format!("{completed_label} of {total_label} lessons done")}
                                                                 </p>
                                                             </div>
-                                                            {first_incomplete_lesson_id
+                                                            {first_incomplete_lesson_id.clone()
                                                                 .map(|lesson_id| {
                                                                     let href = format!("/learn/lessons/{lesson_id}");
 
@@ -441,7 +403,9 @@ pub fn CourseDetailPage() -> impl IntoView {
                                                 }
                                                 .into_any()
                                             }
+                                            }
                                         }}
+                                        </Suspense>
                                     </section>
 
                                     <div class="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -624,7 +588,13 @@ pub fn CourseDetailPage() -> impl IntoView {
                                         <h2 class="text-lg font-bold text-foreground-900">"Recommended next"</h2>
                                         <Suspense fallback=|| view! { <p>"Loading recommendations…"</p> }>
                                             {move || {
-                                                let rec_entries = recommendations.get().unwrap_or_default();
+                                                let rec_entries = catalog.with(|rows| {
+                                                    rows.as_deref().unwrap_or_default().iter()
+                                                        .filter(|entry| entry.course.id != recommendation_id)
+                                                        .take(3)
+                                                        .cloned()
+                                                        .collect::<Vec<_>>()
+                                                });
                                                 if rec_entries.is_empty() {
                                                     view! {
                                                         <div class="min-w-0 rounded-2xl border border-dashed border-stroke-muted bg-surface-700 p-6 text-center">

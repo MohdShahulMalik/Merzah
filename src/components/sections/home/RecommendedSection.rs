@@ -2,12 +2,22 @@ use leptos::IntoView;
 use leptos::prelude::*;
 
 use crate::components::cards::EducationalResourceCard;
-use crate::server_functions::education::fetch_home_courses;
+use crate::models::recommended_course_item::RecommendedCourseItem;
+use crate::pages::layout::Enrollments;
+use crate::server_functions::education::fetch_home_catalog;
 
 #[component]
 pub fn RecommendedSection() -> impl IntoView {
-    let courses = Resource::new(|| (), |_| async move {
-        fetch_home_courses()
+    let enrolled = expect_context::<Enrollments>();
+    let courses = Resource::new(|| (), move |_| async move {
+        let Some(rows) = enrolled.await else { return Vec::new() };
+        if !rows.is_empty() {
+            return rows.iter()
+                .take(5)
+                .map(RecommendedCourseItem::from_enrollment)
+                .collect();
+        }
+        fetch_home_catalog()
             .await
             .ok()
             .and_then(|response| response.data)

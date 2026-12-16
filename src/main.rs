@@ -6,16 +6,20 @@ async fn main() -> std::io::Result<()> {
     use actix_files::Files;
     use actix_web::dev::Service;
     use actix_web::middleware::Compress;
+    use actix_web::middleware::Condition;
     use actix_web::*;
     use leptos::config::get_configuration;
     use leptos::prelude::*;
     use leptos_actix::{LeptosRoutes, generate_route_list};
     use leptos_meta::MetaTags;
     use merzah::app::*;
-    use merzah::database::connection::init_db;
+    use merzah::database::connection::{ReadFallback, init_db, warm_read_fallback};
     use merzah::jobs::event_rotation::start_scheduler;
 
     let db = init_db().await;
+    let fallback = web::Data::new(ReadFallback::new());
+    let warmup = fallback.clone();
+    tokio::spawn(async move { warm_read_fallback(&warmup).await });
     let db_for_scheduler = db.clone();
 
     tokio::spawn(async move {
@@ -63,7 +67,9 @@ async fn main() -> std::io::Result<()> {
             // serve JS/WASM/CSS from `pkg`
             .service(
                 web::scope("/pkg")
-                    .wrap(Compress::default())
+                    // Recompressing the large debug WASM on every local reload
+                    // costs more than transferring it over loopback.
+                    .wrap(Condition::new(!cfg!(debug_assertions), Compress::default()))
                     .service(Files::new("", format!("{site_root}/pkg"))),
             )
             // serve other assets from the `assets` directory
@@ -101,6 +107,7 @@ async fn main() -> std::io::Result<()> {
             })
             .app_data(web::Data::new(leptos_options.to_owned()))
             .app_data(web::Data::new(db.clone()))
+            .app_data(fallback.clone())
     })
     .bind(&addr)?
     .run()

@@ -2,6 +2,10 @@
 use crate::auth::session::extract_bearer_token;
 #[cfg(feature = "ssr")]
 use crate::auth::session::get_user_by_session;
+#[cfg(feature = "ssr")]
+use crate::database::read::record_duration;
+#[cfg(feature = "ssr")]
+use crate::errors::session::SessionError;
 use crate::models::api_responses::ApiResponse;
 #[cfg(feature = "ssr")]
 use crate::models::user::User;
@@ -10,13 +14,17 @@ use actix_web::{HttpMessage, HttpRequest, http::StatusCode, web};
 #[cfg(feature = "ssr")]
 use std::sync::Arc;
 #[cfg(feature = "ssr")]
+use std::time::{Duration, Instant};
+#[cfg(feature = "ssr")]
+use tokio::time::timeout;
+#[cfg(feature = "ssr")]
 use tokio::sync::OnceCell;
 #[cfg(feature = "ssr")]
 use leptos::prelude::use_context;
 #[cfg(feature = "ssr")]
 use leptos_actix::ResponseOptions;
 #[cfg(feature = "ssr")]
-use surrealdb::{Surreal, engine::remote::ws::Client};
+use surrealdb::{Surreal, engine::remote::ws::Client, types::Error as DbError};
 #[cfg(feature = "ssr")]
 use tracing::error;
 
@@ -64,14 +72,26 @@ async fn request_user(
     req: &HttpRequest,
     token: &str,
     db: &Surreal<Client>,
-) -> anyhow::Result<User> {
+) -> Result<User, StatusCode> {
     let cell = req
         .extensions_mut()
-        .get_or_insert_with(Arc::<OnceCell<User>>::default)
+        .get_or_insert_with(Arc::<OnceCell<Result<User, StatusCode>>>::default)
         .clone();
-    cell.get_or_try_init(|| get_user_by_session(token, db))
-        .await
-        .cloned()
+    // Share failures too: otherwise each waiting SSR resource starts a fresh
+    // lookup after a timeout. A transport failure is not an expired session.
+    cell.get_or_init(|| async {
+        let start = Instant::now();
+        let result = timeout(Duration::from_secs(10), get_user_by_session(token, db)).await;
+        record_duration("session", start);
+        match result {
+            Ok(Ok(user)) => Ok(user),
+            Ok(Err(e)) if !matches!(e.downcast_ref::<SessionError>(), Some(SessionError::DatabaseError(_)))
+                && !e.is::<DbError>() => Err(StatusCode::UNAUTHORIZED),
+            _ => Err(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    })
+    .await
+    .clone()
 }
 
 #[cfg(feature = "ssr")]
@@ -112,10 +132,12 @@ pub async fn get_authenticated_user_and_context<T>()
 
     let user = match request_user(&req, &session_token, &db).await {
         Ok(user) => user,
-        Err(e) => {
-            error!(?e, "Failed to get user by session");
+        Err(status) => {
             if is_api_request {
-                response_options.set_status(StatusCode::UNAUTHORIZED);
+                response_options.set_status(status);
+            }
+            if status == StatusCode::SERVICE_UNAVAILABLE {
+                return Err(ApiResponse::error("Session lookup unavailable".to_string()));
             }
             return Err(ApiResponse::error("Invalid or expired session".to_string()));
         }
@@ -158,10 +180,12 @@ pub async fn get_optional_user_and_context<T>()
     let user = match session_token {
         Some(session_token) => match request_user(&req, &session_token, &db).await {
             Ok(user) => Some(user),
-            Err(e) => {
-                error!(?e, "Failed to get user by session");
+            Err(status) => {
                 if is_api_request {
-                    response_options.set_status(StatusCode::UNAUTHORIZED);
+                    response_options.set_status(status);
+                }
+                if status == StatusCode::SERVICE_UNAVAILABLE {
+                    return Err(ApiResponse::error("Session lookup unavailable".to_string()));
                 }
                 None
             }

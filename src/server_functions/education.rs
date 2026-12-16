@@ -17,6 +17,8 @@ use surrealdb::types::{Datetime, RecordId, ToSql, SurrealValue};
 #[cfg(feature = "ssr")]
 use tracing::error;
 
+#[cfg(feature = "ssr")]
+use crate::database::read::education_read;
 use crate::models::api_responses::ApiResponse;
 use crate::models::catalog_entry::CatalogEntry;
 use crate::models::recommended_course_item::RecommendedCourseItem;
@@ -158,6 +160,11 @@ pub async fn fetch_home_courses() -> Result<ApiResponse<Vec<RecommendedCourseIte
         ));
     }
 
+    fetch_home_catalog().await
+}
+
+#[server(input = Json, output = Json, prefix = "/education", endpoint = "home-catalog")]
+pub async fn fetch_home_catalog() -> Result<ApiResponse<Vec<RecommendedCourseItem>>, ServerFnError> {
     let catalog = load_catalog(None, true).await?;
     if let Some(error) = catalog.error {
         return Ok(ApiResponse::error(error));
@@ -199,29 +206,34 @@ async fn load_catalog(
            FROM courses
            WHERE status = "published" AND deleted = false AND track.deleted = false"#,
     );
-    let request = if let Some(id) = recommended_for {
+    let recommended_id = if let Some(id) = recommended_for {
         let id: RecordId = match parse_record_id(&id, "course_id") {
             Ok(id) => id,
             Err(e) => return Ok(e),
         };
         query.push_str(" AND id != $id ORDER BY track_order, track_id, id LIMIT 3");
-        db.query(query).bind(("id", id))
-    } else if preview {
-        query.insert_str(0,
-            "LET $first = (SELECT id, sort_order FROM tracks WHERE deleted = false
-             ORDER BY sort_order, id LIMIT 1)[0].id; ",
-        );
-        query.push_str(" AND track = $first ORDER BY id LIMIT 5");
-        db.query(query)
+        Some(id)
     } else {
-        query.push_str(" ORDER BY track_order, track_id, id");
-        db.query(query)
+        if preview {
+            query.insert_str(0,
+                "LET $first = (SELECT id, sort_order FROM tracks WHERE deleted = false
+                 ORDER BY sort_order, id LIMIT 1)[0].id; ",
+            );
+            query.push_str(" AND track = $first ORDER BY id LIMIT 5");
+        } else {
+            query.push_str(" ORDER BY track_order, track_id, id");
+        }
+        None
     };
 
-    let entries = request
-        .await
-        .and_then(|response| response.check())
-        .and_then(|mut response| response.take(response.num_statements() - 1));
+    let entries = education_read(&db, async |db| {
+        db.query(query.clone())
+            .bind(("id", recommended_id.clone()))
+            .await
+            .and_then(|response| response.check())
+            .and_then(|mut response| response.take(response.num_statements() - 1))
+    })
+    .await;
     match entries {
         Ok(entries) => Ok(responder.ok(entries)),
         Err(e) => {
@@ -313,29 +325,32 @@ pub async fn fetch_course_details(
     };
 
     // Return the course, ordered modules and lesson summaries in one round trip.
-    let result = db
-        .query(
-            r#"SELECT * FROM courses WHERE id = $course_id AND status = "published"
-                  AND deleted = false FETCH educator;
-               LET $modules = (SELECT * FROM modules WHERE course = $course_id
-                  AND deleted = false);
-               SELECT * FROM $modules ORDER BY sort_order ASC;
-               SELECT module, sort_order, {
-                   id: type::string(id), title: title, content_type: content_type,
-                   thumbnail_url: thumbnail_url, duration_minutes: duration_minutes,
-                   sort_order: sort_order, is_preview: is_preview, is_completed: false
-               } AS lesson FROM lessons
-               WHERE module IN $modules.id AND deleted = false ORDER BY sort_order ASC;"#,
-        )
-        .bind(("course_id", course_id))
-        .await
-        .and_then(|response| response.check())
-        .and_then(|mut response| {
-            let course: Option<CourseWithEducator> = response.take(0)?;
-            let modules: Vec<Module> = response.take(2)?;
-            let lessons: Vec<ModuleLesson> = response.take(3)?;
-            Ok((course, modules, lessons))
-        });
+    let result = education_read(&db, async |db| {
+        db
+            .query(
+                r#"SELECT * FROM courses WHERE id = $course_id AND status = "published"
+                      AND deleted = false FETCH educator;
+                   LET $modules = (SELECT * FROM modules WHERE course = $course_id
+                      AND deleted = false);
+                   SELECT * FROM $modules ORDER BY sort_order ASC;
+                   SELECT module, sort_order, {
+                       id: type::string(id), title: title, content_type: content_type,
+                       thumbnail_url: thumbnail_url, duration_minutes: duration_minutes,
+                       sort_order: sort_order, is_preview: is_preview, is_completed: false
+                   } AS lesson FROM lessons
+                   WHERE module IN $modules.id AND deleted = false ORDER BY sort_order ASC;"#,
+            )
+            .bind(("course_id", course_id.clone()))
+            .await
+            .and_then(|response| response.check())
+            .and_then(|mut response| {
+                let course: Option<CourseWithEducator> = response.take(0)?;
+                let modules: Vec<Module> = response.take(2)?;
+                let lessons: Vec<ModuleLesson> = response.take(3)?;
+                Ok((course, modules, lessons))
+            })
+    })
+    .await;
     let (course, modules, lessons) = match result {
         Ok((Some(course), modules, lessons)) => (course, modules, lessons),
         Ok((None, _, _)) => return Ok(responder.not_found("Course not found".to_string())),
@@ -405,81 +420,63 @@ pub async fn fetch_lesson_details(
         Err(e) => return Ok(e),
     };
 
-    let lesson: Option<Lesson> = match db.select(lesson_id.clone()).await {
-        Ok(v) => v,
+    // Resolve the hierarchy, sidebar and optional quiz in one cloud round trip.
+    let result = education_read(&db, async |db| {
+        db
+            .query(
+                r#"LET $lesson = (SELECT * FROM lessons WHERE id = $id AND deleted = false);
+                   LET $module = (SELECT * FROM modules WHERE id = $lesson[0].module AND deleted = false);
+                   SELECT * FROM $lesson;
+                   SELECT * FROM $module;
+                   SELECT * FROM courses WHERE id = $module[0].course AND deleted = false
+                       AND status = "published";
+                   SELECT type::string(id) AS id, title, content_type, thumbnail_url,
+                       duration_minutes, sort_order, is_preview, false AS is_completed
+                       FROM lessons WHERE module = $module[0].id AND deleted = false
+                       ORDER BY sort_order ASC;
+                   SELECT id FROM quizzes WHERE lesson = $id LIMIT 1;"#,
+            )
+            .bind(("id", lesson_id.clone()))
+            .await
+            .and_then(|response| response.check())
+            .and_then(|mut response| {
+                let lesson: Option<Lesson> = response.take(2)?;
+                let module: Option<Module> = response.take(3)?;
+                let course: Option<Course> = response.take(4)?;
+                let siblings: Vec<LessonOnClient> = response.take(5)?;
+                let quiz: Option<RelationId> = response.take(6)?;
+                Ok((lesson, module, course, siblings, quiz.is_some()))
+            })
+    })
+    .await;
+    let (lesson, module, course, module_lessons, has_quiz) = match result {
+        Ok((Some(l), Some(m), Some(c), rows, quiz)) => (l, m, c, rows, quiz),
+        Ok((None, ..)) => return Ok(responder.not_found("Lesson not found".to_string())),
+        Ok((_, None, ..)) => return Ok(responder.not_found("Module not found".to_string())),
+        Ok(_) => return Ok(responder.not_found("Course not found".to_string())),
         Err(e) => {
-            error!(?e, "Failed to fetch lesson");
-            return Ok(responder.internal_server_error("Failed to fetch lesson".to_string()));
-        }
-    };
-    let lesson = match lesson {
-        Some(lesson) if !lesson.deleted => lesson,
-        None => return Ok(responder.not_found("Lesson not found".to_string())),
-        _ => return Ok(responder.not_found("Lesson not found".to_string())),
-    };
-
-    let module: Option<Module> = match db.select(lesson.module.clone()).await {
-        Ok(v) => v,
-        Err(e) => {
-            error!(?e, "Failed to fetch lesson module");
-            return Ok(responder.internal_server_error("Failed to fetch module".to_string()));
-        }
-    };
-    let module = match module {
-        Some(module) if !module.deleted => module,
-        None => return Ok(responder.not_found("Module not found".to_string())),
-        _ => return Ok(responder.not_found("Module not found".to_string())),
-    };
-
-    let course: Option<Course> = match db.select(module.course.clone()).await {
-        Ok(v) => v,
-        Err(e) => {
-            error!(?e, "Failed to fetch lesson course");
-            return Ok(responder.internal_server_error("Failed to fetch course".to_string()));
-        }
-    };
-    let course = match course {
-        Some(course) if !course.deleted && course.status == CourseStatus::Published => course,
-        _ => return Ok(responder.not_found("Course not found".to_string())),
-    };
-
-    let mut module_lessons_response = match db
-        .query(
-            "SELECT id, sort_order FROM lessons WHERE module = $module_id AND deleted = false ORDER BY sort_order ASC",
-        )
-        .bind(("module_id", module.id.clone()))
-        .await
-    {
-        Ok(res) => res,
-        Err(e) => {
-            error!(?e, "Failed to fetch module lessons");
-            return Ok(responder.internal_server_error("Failed to fetch lesson".to_string()));
-        }
-    };
-    let module_lessons: Vec<RelationId> = match module_lessons_response.take(0) {
-        Ok(v) => v,
-        Err(e) => {
-            error!(?e, "Failed to parse module lessons from db response");
+            error!(?e, "Failed to fetch lesson details");
             return Ok(responder.internal_server_error("Failed to fetch lesson".to_string()));
         }
     };
 
+    let id = lesson.id.to_sql();
     let mut next_lesson_id = None;
     let mut prev_lesson_id = None;
     for (idx, item) in module_lessons.iter().enumerate() {
-        if item.id == lesson.id {
+        if item.id == id {
             if idx > 0 {
-                prev_lesson_id = Some(module_lessons[idx - 1].id.to_sql());
+                prev_lesson_id = Some(module_lessons[idx - 1].id.clone());
             }
             if idx + 1 < module_lessons.len() {
-                next_lesson_id = Some(module_lessons[idx + 1].id.to_sql());
+                next_lesson_id = Some(module_lessons[idx + 1].id.clone());
             }
             break;
         }
     }
 
     let payload = LessonDetail {
-        id: lesson.id.to_sql(),
+        id,
         title: lesson.title,
         content_type: lesson.content_type,
         content: lesson.content,
@@ -497,6 +494,8 @@ pub async fn fetch_lesson_details(
         is_completed: false,
         next_lesson_id,
         prev_lesson_id,
+        module_lessons,
+        has_quiz,
     };
 
     Ok(responder.ok(payload))
@@ -678,13 +677,16 @@ async fn load_enrollments(
     let responder = ServerResponse::new(response_options);
 
     let limit = if preview { "LIMIT 5" } else { "" };
-    let mut response = match db
-        .query(format!(
-            "SELECT enrolled_at, progress_percent, last_accessed_at, out FROM enrolled
-             WHERE in = $user_id {limit} FETCH out"
-        ))
-        .bind(("user_id", user.id.clone()))
-        .await
+    let mut response = match education_read(&db, async |db| {
+        db
+            .query(format!(
+                "SELECT enrolled_at, progress_percent, last_accessed_at, out FROM enrolled
+                 WHERE in = $user_id {limit} FETCH out"
+            ))
+            .bind(("user_id", user.id.clone()))
+            .await
+    })
+    .await
     {
         Ok(res) => res,
         Err(e) => {
