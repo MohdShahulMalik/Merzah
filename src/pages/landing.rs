@@ -1,10 +1,19 @@
 use leptos::prelude::*;
+use leptos_meta::Link;
 
 use crate::components::footer::Footer;
+use crate::components::icons::SearchIcon;
 
 #[component]
 pub fn Landing() -> impl IntoView {
     view! {
+        <Link
+            rel="preload"
+            href="/assets/fonts/source-serif-4-v15-latin-italic.woff2"
+            as_="font"
+            type_="font/woff2"
+            crossorigin="anonymous"
+        />
         <div class="font-sans antialiased overflow-x-hidden bg-surface-800 text-foreground-900">
             // ============================ HERO ============================
             <header class="relative flex flex-col text-center">
@@ -30,14 +39,16 @@ pub fn Landing() -> impl IntoView {
                     <h1 class="mt-5 text-xl md:text-2xl font-semibold leading-snug text-foreground-900 antialiased">
                         "Growing in deen and dunya, together."
                     </h1>
-                    <p class="mt-5 text-base md:text-lg leading-relaxed max-w-2xl text-foreground-600">
-                        <span class="md:block md:whitespace-nowrap">
+                    <p class="mt-5 text-base md:text-lg leading-relaxed text-foreground-600">
+                        <span class="md:block">
                             "Merzah gathers your masjid, your neighbors, and your growth into one home for"
                         </span>
-                        <span class="md:block md:whitespace-nowrap">
+                        {" "}
+                        <span class="md:block">
                             "everyday faith. Join your community, stay close, and keep moving forward"
                         </span>
-                        <span class="md:block md:whitespace-nowrap">"in deen and dunya, together every day."</span>
+                        {" "}
+                        <span class="md:block">"in deen and dunya, together every day."</span>
                     </p>
                     <div class="mt-9 flex w-full flex-col items-stretch justify-center gap-4 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
                         <a
@@ -59,223 +70,193 @@ pub fn Landing() -> impl IntoView {
             // ======================= HIGHLIGHT CARDS =======================
             <section aria-label="What Merzah brings together" class="relative z-10">
                 <div class="max-w-6xl mx-auto px-5 sm:px-8 -mt-24">
-                    <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                        <div class="flex flex-col rounded-2xl bg-surface-700 p-6 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
-                            <span class="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-400/10 ring-1 ring-sky-200/70 dark:ring-sky-400/30">
-                                <svg
-                                    class="w-6 h-6 text-sky-700 dark:text-sky-400"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="1.8"
-                                >
-                                    <circle cx="12" cy="12" r="8.5" />
-                                    <path stroke-linecap="round" d="M12 7.5V12l3 2" />
-                                </svg>
-                            </span>
-                            <h2 class="mt-5 text-lg font-bold tracking-tight leading-tight text-foreground-900">
+                    <div class="grid gap-12 text-center sm:grid-cols-2 lg:grid-cols-3 lg:gap-10">
+                        <article class="flex h-full flex-col">
+                            <h2 class="font-serif text-2xl leading-tight font-bold text-balance text-foreground-900 italic xl:text-[1.7rem]">
                                 "Live Mosque Updates"
                             </h2>
-                            <p class="mt-2 text-[15px] leading-relaxed text-foreground-600">
+                            <p class="mx-auto mt-3 max-w-[36ch] text-[15px] leading-relaxed text-foreground-600">
                                 "Live Adhan and Iqamah updates from your masjid."
                             </p>
-                            <div class="mt-auto">
-                                <div class="relative mt-6 grid gap-2 border-t border-sky-200/70 pt-4 dark:border-sky-900/40">
-                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
-                                        <span
-                                            aria-hidden="true"
-                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#d4a500] text-[11px] leading-none font-bold text-[#d4a500]"
-                                        >
-                                            "1"
-                                        </span>
-                                        <span>"Imam posts a time"</span>
-                                    </p>
-                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
-                                        <span
-                                            aria-hidden="true"
-                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#d4a500] text-[11px] leading-none font-bold text-[#23104a]"
-                                        >
-                                            "2"
-                                        </span>
-                                        <span>"You see it instantly"</span>
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="flex flex-col rounded-2xl bg-surface-700 p-6 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)]">
-                            <span class="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-400/10 ring-1 ring-sky-200/70 dark:ring-sky-400/30">
-                                <svg
-                                    class="w-6 h-6 text-sky-700 dark:text-sky-400"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="1.8"
-                                >
-                                    <rect x="4" y="5.5" width="16" height="14" rx="2" />
-                                    <path stroke-linecap="round" d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+                            <div class="mt-auto pt-6">
+                            <figure
+                                aria-hidden="true"
+                                class="relative h-60 w-full overflow-hidden rounded-t-full bg-gradient-to-b from-indigo-200 via-amber-100 to-amber-200"
+                            >
+                                <svg viewBox="0 0 320 220" class="absolute bottom-0 left-0 block h-auto w-full pt-[16%]">
+                                    <circle cx="94" cy="78" r="54" fill="#fbbf24" />
+                                    <path fill="#a5b4fc" d="M0 128Q80 105 161 151T320 119V220H0Z" />
+                                    <path fill="#6366f1" d="M0 159Q130 185 320 111V220H0Z" />
+                                    <path
+                                        fill="#2a1650"
+                                        d="M0 184H48V64L43 56H48L55 25L62 56H67L62 64V184H86V156H98Q92 118 146 94L150 77L154 94Q208 118 202 156H214V184H238V64L233 56H238L245 25L252 56H257L252 64V184H320V220H0Z"
+                                    />
+                                    <path fill="#fcd34d" d="M103 220v-28q0-10 7-13q7 3 7 13v28" />
+                                    <path fill="#fcd34d" d="M123 220v-28q0-10 7-13q7 3 7 13v28" />
+                                    <path fill="#fcd34d" d="M143 220v-28q0-10 7-13q7 3 7 13v28" />
+                                    <path fill="#fcd34d" d="M163 220v-28q0-10 7-13q7 3 7 13v28" />
+                                    <path fill="#fcd34d" d="M183 220v-28q0-10 7-13q7 3 7 13v28" />
                                 </svg>
-                            </span>
-                            <h2 class="mt-5 text-lg font-bold tracking-tight leading-tight text-foreground-900">
+                            </figure>
+                            </div>
+                            <div class="mt-6 text-[15px] leading-relaxed text-foreground-600">
+                                <p>"Imam posts a time"</p>
+                                <p aria-hidden="true" class="my-1 font-bold text-[#d4a500]">
+                                    "↓"
+                                </p>
+                                <p class="font-bold text-foreground-900">"You see it instantly"</p>
+                            </div>
+                        </article>
+                        <article class="flex h-full flex-col">
+                            <h2 class="font-serif text-2xl leading-tight font-bold text-balance text-foreground-900 italic xl:text-[1.7rem]">
                                 "Community Events"
                             </h2>
-                            <p class="mt-2 text-[15px] leading-relaxed text-foreground-600">
+                            <p class="mx-auto mt-3 max-w-[36ch] text-[15px] leading-relaxed text-foreground-600">
                                 "Halaqahs, lectures, workshops, and local gatherings."
                             </p>
-                            <div class="mt-auto">
-                                <div class="relative mt-6 grid gap-2 border-t border-sky-200/70 pt-4 dark:border-sky-900/40">
-                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
-                                        <span
-                                            aria-hidden="true"
-                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#d4a500] text-[11px] leading-none font-bold text-[#d4a500]"
-                                        >
-                                            "1"
-                                        </span>
-                                        <span>"A halaqah is posted near you"</span>
-                                    </p>
-                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
-                                        <span
-                                            aria-hidden="true"
-                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#d4a500] text-[11px] leading-none font-bold text-[#23104a]"
-                                        >
-                                            "2"
-                                        </span>
-                                        <span>"You just show up"</span>
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="flex flex-col rounded-2xl bg-surface-700 p-6 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-[0_0.75rem_2rem_rgba(31,20,58,0.08)] sm:col-span-2 lg:col-span-1">
-                            <span class="w-11 h-11 inline-flex items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-400/10 ring-1 ring-sky-200/70 dark:ring-sky-400/30">
-                                <svg
-                                    class="w-6 h-6 text-sky-700 dark:text-sky-400"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="1.8"
-                                    stroke-linejoin="round"
-                                >
-                                    <path
-                                        stroke-linecap="round"
-                                        d="M12 6.5C10.5 5.5 8.7 5 6.5 5c-1 0-1.9.1-2.5.3v13.2c.6-.2 1.5-.3 2.5-.3 2.2 0 4 .5 5.5 1.5 1.5-1 3.3-1.5 5.5-1.5 1 0 1.9.1 2.5.3V5.3c-.6-.2-1.5-.3-2.5-.3-2.2 0-4 .5-5.5 1.5zm0 0v13.2"
-                                    />
+                            <div class="mt-auto pt-6">
+                            <figure
+                                aria-hidden="true"
+                                class="relative h-60 w-full overflow-hidden rounded-t-full bg-amber-100"
+                            >
+                                <svg viewBox="0 0 320 220" class="absolute bottom-0 left-0 block h-auto w-full">
+                                    <path fill="#fde68a" d="M0 0H320V220H0Z" />
+                                    <path fill="#d4a500" d="M0 88Q160 58 320 84V220H0Z" />
+                                    <path fill="#818cf8" d="M0 118Q170 88 320 122V220H0Z" />
+                                    <path fill="#2a1650" d="M10 220V145Q10 110 40 100Q70 110 70 145V220" />
+                                    <path fill="#2a1650" d="M90 220V145Q90 110 120 100Q150 110 150 145V220" />
+                                    <path fill="#2a1650" d="M170 220V145Q170 110 200 100Q230 110 230 145V220" />
+                                    <path fill="#2a1650" d="M250 220V145Q250 110 280 100Q310 110 310 145V220" />
+                                    <path fill="#c7d2fe" d="M0 202H320V220H0Z" />
+                                    <path fill="none" stroke="#2a1650" stroke-width="2" d="M16 26Q160 108 304 26" />
+                                    <circle cx="39" cy="46" r="6" fill="#fff7cc" />
+                                    <circle cx="69" cy="59" r="6" fill="#fff7cc" />
+                                    <circle cx="100" cy="68" r="6" fill="#fff7cc" />
+                                    <circle cx="130" cy="73" r="6" fill="#fff7cc" />
+                                    <circle cx="160" cy="75" r="6" fill="#fff7cc" />
+                                    <circle cx="190" cy="73" r="6" fill="#fff7cc" />
+                                    <circle cx="220" cy="68" r="6" fill="#fff7cc" />
+                                    <circle cx="251" cy="59" r="6" fill="#fff7cc" />
+                                    <circle cx="281" cy="46" r="6" fill="#fff7cc" />
                                 </svg>
-                            </span>
-                            <h2 class="mt-5 text-lg font-bold tracking-tight leading-tight text-foreground-900">
-                                "Learn for Deen and Dunya"
-                            </h2>
-                            <p class="mt-2 text-[15px] leading-relaxed text-foreground-600">
-                                "Guided paths in Islamic knowledge, career, and life skills."
-                            </p>
-                            <div class="mt-auto">
-                                <div class="relative mt-6 grid gap-2 border-t border-sky-200/70 pt-4 dark:border-sky-900/40">
-                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
-                                        <span
-                                            aria-hidden="true"
-                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#d4a500] text-[11px] leading-none font-bold text-[#d4a500]"
-                                        >
-                                            "1"
-                                        </span>
-                                        <span>"Pick a path"</span>
+                            </figure>
+                            </div>
+                            <div class="mt-6 text-[15px] leading-relaxed text-foreground-600">
+                                <p>"A halaqah is posted near you"</p>
+                                <p aria-hidden="true" class="my-1 font-bold text-[#d4a500]">
+                                    "↓"
+                                </p>
+                                <p class="font-bold text-foreground-900">"You just show up"</p>
+                            </div>
+                        </article>
+                        <article class="flex h-full flex-col sm:col-span-2 lg:col-span-1">
+                            <div class="mx-auto flex w-full max-w-80 flex-1 flex-col sm:max-w-sm lg:max-w-none">
+                                <h2 class="font-serif text-2xl leading-tight font-bold text-balance text-foreground-900 italic xl:text-[1.7rem]">
+                                    "Deen & Dunya"
+                                </h2>
+                                <p class="mx-auto mt-3 max-w-[36ch] text-[15px] leading-relaxed text-foreground-600">
+                                    "Guided paths in Islamic knowledge, career, and life skills."
+                                </p>
+                                <div class="mt-auto pt-6">
+                            <figure
+                                    aria-hidden="true"
+                                    class="relative h-60 w-full overflow-hidden rounded-t-full bg-gradient-to-b from-teal-100 to-emerald-200"
+                                >
+                                    <svg viewBox="0 0 320 220" class="absolute bottom-0 left-0 block h-auto w-full">
+                                        <circle cx="218" cy="66" r="38" fill="#fde68a" />
+                                        <path fill="#a5b4fc" d="M0 115L101 45L180 113L259 81L320 128V220H0Z" />
+                                        <path fill="#6366f1" d="M0 65Q180 172 320 101V220H0Z" />
+                                        <path fill="#312e81" d="M0 174Q120 117 320 147V220H0Z" />
+                                        <path fill="#d4a500" d="M208 137C151 159 31 164 87 220H204C106 164 183 159 214 137Z" />
+                                        <ellipse cx="51" cy="115" rx="10" ry="58" fill="#312e81" />
+                                        <ellipse cx="78" cy="126" rx="10" ry="38" fill="#312e81" />
+                                        <ellipse cx="268" cy="110" rx="10" ry="44" fill="#312e81" />
+                                    </svg>
+                                </figure>
+                                </div>
+                                <div class="mt-6 text-[15px] leading-relaxed text-foreground-600">
+                                    <p>"Pick a path"</p>
+                                    <p aria-hidden="true" class="my-1 font-bold text-[#d4a500]">
+                                        "↓"
                                     </p>
-                                    <p class="flex items-center gap-2.5 text-sm text-foreground-600">
-                                        <span
-                                            aria-hidden="true"
-                                            class="relative z-10 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#d4a500] text-[11px] leading-none font-bold text-[#23104a]"
-                                        >
-                                            "2"
-                                        </span>
-                                        <span>"The next lesson is ready"</span>
-                                    </p>
+                                    <p class="font-bold text-foreground-900">"The next lesson is ready"</p>
                                 </div>
                             </div>
-                        </div>
+                        </article>
                     </div>
                 </div>
             </section>
 
-            // ===================== COMMUNITY STATEMENT =====================
-            <section id="community" class="relative py-16 sm:py-24">
-                <div class="max-w-6xl mx-auto px-5 sm:px-8 grid lg:grid-cols-2 gap-10 lg:gap-12 items-start">
-                    <div>
-                        <span class="inline-flex rounded-md bg-sky-50 dark:bg-sky-400/10 px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-sky-700 dark:text-sky-400 ring-1 ring-sky-200/70 dark:ring-sky-400/30">
-                            "How it works"
-                        </span>
-                        <h2 class="mt-4 text-3xl sm:text-4xl xl:text-5xl font-bold tracking-tight leading-tight text-foreground-900">
-                            "Start in minutes."
+            // ======================== COURSE SEARCH ========================
+            <section
+                id="community"
+                aria-labelledby="study-heading"
+                class="border-b-[9px] border-[#312e81] text-foreground-900"
+            >
+                <div class="mx-auto grid w-[90%] max-w-[580px] items-end gap-6 pt-[clamp(28px,3.5vw,44px)] min-[821px]:max-w-[1090px] min-[821px]:grid-cols-2 min-[821px]:gap-[6%]">
+                    <svg
+                        viewBox="0 0 500 330"
+                        aria-hidden="true"
+                        class="order-last mx-auto block h-auto w-full max-w-[420px] min-[821px]:order-first min-[821px]:max-w-none"
+                    >
+                        <circle cx="344" cy="102" r="82" fill="#ffdb6c"/>
+                        <path fill="#c7d2fe" d="M4 329V175l60-49 61 55v-35l79-65 85 74v30l56-47 47 37v-44l53-38 51 39v197z"/>
+                        <path fill="#8585ea" d="M0 330V207h103v-22h62v145m192 0V221l55-37 54 37v109"/>
+                        <path fill="#fff2be" d="M20 227h18v25H20zm41 0h18v25H61zm333 4h15v24h-15zm27 0h15v24h-15z"/>
+                        <path fill="#4f46e5" d="M0 330q14-49 56-35 16-43 68-20 54-30 88 36 48-60 111-24 86-33 116 12 52-24 61 31z"/>
+                        <path fill="#27786d" d="M79 255Q4 206 72 59q13-25 26 0 67 163-19 196M414 282q-57-40 0-137 62 102 0 137"/>
+                        <path fill="none" stroke="#19143f" stroke-width="6" d="M83 330V120m0 79-27-32m27 61 27-39m305 141V199m0 45 15-23"/>
+                        <path fill="#261d57" d="M218 330V194h52v136M136 246V80l109-72 109 72v166z"/>
+                        <path fill="#f6ba24" d="M147 232V82l98-65 98 65v150z"/>
+                        <path fill="#312e81" d="M112 85 245 0l133 85-10 13-123-77-123 77z"/>
+                        <circle cx="245" cy="55" r="15" fill="#312e81"/>
+                        <path fill="#fff7db" d="M241 48a9 9 0 1 0 12 12q-14 2-12-12"/>
+                        <path fill="#211a55" d="M161 85h168v59H161zm0 71h168v62H161z"/>
+                        <path fill="#fff5cf" d="M169 144v-43h11v43zm47 0V94h17v50zm91 74v-47h13v47zm-135-3v-10h60v10z"/>
+                        <path fill="#818cf8" d="M182 144V93h14v51zm57 0V99h11v45zm12 74v-53h16v53zm35 0v-44h20v44zm-109-26v-13h60v13z"/>
+                        <path fill="#fbbf24" d="M198 144v-38h14v38zm56 0V96h16v48zm16 74v-42h13v42zm-103-15v-9h61v9z"/>
+                        <path fill="#78d9bd" d="M273 100l15-5 18 43-15 6zm-26 69-12-3-13 49 13 3z"/>
+                        <path stroke="#fff" opacity=".32" stroke-width="8" d="M220 86l-53 56m138-55-51 56m46 14-53 59"/>
+                        <path fill="#120e38" d="M0 330q65-58 128-20 40-60 98 12 75-47 121-7 82-52 153 15z"/>
+                        <path fill="#ffcf52" d="M137 318q-36-1-32-34 27 5 32 34m3-4q-10-35 18-45 8 24-18 45m241 5q-29-9-20-35 24 9 20 35"/>
+                    </svg>
+                    <div class="min-w-0 min-[821px]:pb-[clamp(30px,4vw,60px)]">
+                        <h2
+                            id="study-heading"
+                            class="font-serif text-[clamp(34px,4.3vw,58px)] leading-[1.06] font-bold tracking-[-0.035em] text-balance italic"
+                        >
+                            "After Maghrib, what will you study?"
                         </h2>
-                        <p class="mt-6 text-base sm:text-lg leading-relaxed max-w-xl text-foreground-600">
-                            "No setup, no noise. Just your masjid and community in one place."
+                        <p class="mt-4 mb-6 text-[clamp(16px,1.4vw,18px)] text-pretty">
+                            "Look up a topic from your last halaqah or find a course for work."
                         </p>
-                        <ul class="mt-8 space-y-4 text-[15px]">
-                            <li class="flex gap-3">
-                                <svg
-                                    class="w-5 h-5 mt-0.5 shrink-0 text-[#d4a500]"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="1.8"
-                                    stroke-linejoin="round"
-                                >
-                                    <rect x="7" y="7" width="10" height="10" rx="1" />
-                                    <rect x="7" y="7" width="10" height="10" rx="1" transform="rotate(45 12 12)" />
-                                    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
-                                </svg>
-                                <span>
-                                    <strong class="font-bold text-foreground-900">"Follow your masjid."</strong>
-                                    <span class="text-foreground-600">
-                                        " Get live Adhan and Iqamah updates straight from your imam."
-                                    </span>
-                                </span>
-                            </li>
-                            <li class="flex gap-3">
-                                <svg
-                                    class="w-5 h-5 mt-0.5 shrink-0 text-[#d4a500]"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="1.8"
-                                    stroke-linejoin="round"
-                                >
-                                    <rect x="7" y="7" width="10" height="10" rx="1" />
-                                    <rect x="7" y="7" width="10" height="10" rx="1" transform="rotate(45 12 12)" />
-                                    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
-                                </svg>
-                                <span>
-                                    <strong class="font-bold text-foreground-900">"Join the week."</strong>
-                                    <span class="text-foreground-600">
-                                        " Find halaqahs, classes, and gatherings near you and show up."
-                                    </span>
-                                </span>
-                            </li>
-                            <li class="flex gap-3">
-                                <svg
-                                    class="w-5 h-5 mt-0.5 shrink-0 text-[#d4a500]"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    stroke-width="1.8"
-                                    stroke-linejoin="round"
-                                >
-                                    <rect x="7" y="7" width="10" height="10" rx="1" />
-                                    <rect x="7" y="7" width="10" height="10" rx="1" transform="rotate(45 12 12)" />
-                                    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
-                                </svg>
-                                <span>
-                                    <strong class="font-bold text-foreground-900">"Keep growing."</strong>
-                                    <span class="text-foreground-600">
-                                        " Follow guided paths for Quran, family, work, and life skills."
-                                    </span>
-                                </span>
-                            </li>
-                        </ul>
-                    </div>
-                    <div class="rounded-2xl bg-surface-700 p-6 sm:p-8 ring-1 ring-sky-200/70 dark:ring-sky-900/40 shadow-lg">
-                        <span class="inline-flex rounded-md bg-sky-50 dark:bg-sky-400/10 px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-[0.14em] text-sky-700 dark:text-sky-400 ring-1 ring-sky-200/70 dark:ring-sky-400/30">
-                            "From the founder"
-                        </span>
-                        <p class="font-serif mt-4 text-xl sm:text-2xl leading-snug font-bold text-foreground-900">
-                            "“If we want a better future for Muslims, we must excel first in deen, then in dunya. I started Merzah to help us grow in both, together.”"
-                        </p>
+                        <form role="search" aria-label="Courses" action="/learn" method="get" class="flex gap-2">
+                            <label class="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-xl border border-stroke-muted bg-surface-750 px-4 text-foreground-600 focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
+                                <SearchIcon class="h-5 w-5 shrink-0"/>
+                                <input
+                                    type="search"
+                                    name="q"
+                                    aria-label="Course topic"
+                                    placeholder="Enter a topic"
+                                    class="w-full min-w-0 border-0 bg-transparent text-base text-foreground-900 outline-none placeholder:text-foreground-600"
+                                />
+                            </label>
+                            <button
+                                type="submit"
+                                class="inline-flex min-h-[44px] cursor-pointer items-center justify-center rounded-2xl bg-indigo-400 px-7 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-500/25 transition-colors duration-300 hover:bg-indigo-500"
+                            >
+                                "Search"
+                            </button>
+                        </form>
+                        <nav
+                            aria-label="Course topics"
+                            class="mt-2 flex flex-wrap gap-x-6 max-[521px]:gap-x-5 [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center [&_a]:text-[13px] [&_a]:font-semibold [&_a]:tracking-[0.18em] [&_a]:uppercase [&_a]:text-foreground-900 [&_a]:underline [&_a]:decoration-[#f0bd25] [&_a]:decoration-2 [&_a]:underline-offset-8 [&_a:hover]:text-[#4338ca] dark:[&_a:hover]:text-white"
+                        >
+                            <a href="/learn?q=Quran">"Quran"</a>
+                            <a href="/learn?q=Career">"Career"</a>
+                            <a href="/learn?q=Family">"Family"</a>
+                            <a href="/learn">"All courses"</a>
+                        </nav>
                     </div>
                 </div>
             </section>
