@@ -13,3 +13,4 @@ pub mod learning_path;
 pub mod lesson;
 pub mod microsoft_callback;
 pub mod mosques;
+pub(crate) mod prefetch;

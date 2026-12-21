@@ -5,6 +5,7 @@ use leptos_router::hooks::use_params_map;
 
 use crate::components::icons::{CalendarIcon, CompassIcon, LibraryIcon, LightbulbIcon, MapIcon, SparklesIcon, TargetIcon};
 use crate::models::education::EnrollmentProgress;
+use crate::components::skeleton::progress;
 use crate::pages::layout::{Catalog, Enrollments};
 use crate::server_functions::education_roadmap::fetch_roadmap_detail;
 use crate::server_functions::education_roadmap::start_roadmap;
@@ -112,7 +113,7 @@ pub fn LearningPathDetailPage() -> impl IntoView {
                         <div class="h-60 w-full rounded-3xl bg-surface-700 shadow-md sm:h-72"></div>
                         <div class="h-24 w-full rounded-2xl bg-surface-700"></div>
                         <div class="h-24 w-full rounded-2xl bg-surface-700"></div>
-                        <p class="text-sm text-foreground-600">"Loading learning path…"</p>
+                        <span role="status" class="sr-only">"Loading learning path"</span>
                     </div>
                 }
             }>
@@ -212,7 +213,7 @@ pub fn LearningPathDetailPage() -> impl IntoView {
                                                 </div>
 
                                                 <div class="min-w-0 rounded-2xl bg-black/5 p-4 ring-1 ring-black/5 sm:p-5 dark:bg-white/5 dark:ring-white/10">
-                                                    <Suspense fallback=|| view! { <p>"Loading your courses…"</p> }>
+                                                    <Suspense fallback=progress>
                                                     {move || match my_courses.with(|rows| path_progress(&course_ids, rows.as_ref().and_then(Option::as_deref).unwrap_or_default())) {
                                                         Some(value) => {
                                                             view! {

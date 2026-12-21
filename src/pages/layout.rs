@@ -10,12 +10,13 @@ use crate::components::nav::Nav;
 use crate::models::api_responses::{MixedMosqueResponse, MosqueResponse};
 use crate::models::catalog_entry::CatalogEntry;
 use crate::models::education::EnrollmentProgress;
+use crate::pages::prefetch::provide_prefetch;
 use crate::server_functions::education::{fetch_course_catalog, fetch_my_courses};
 use crate::server_functions::events::fetch_users_favorite_mosques_events;
 use crate::server_functions::mosque::{fetch_mosques_for_location, get_favorite_mosque};
 
 pub type Enrollments = Resource<Option<Vec<EnrollmentProgress>>>;
-pub type Catalog = Resource<Vec<CatalogEntry>>;
+pub type Catalog = Resource<Option<Vec<CatalogEntry>>>;
 
 // Home shows the first five enrollments, so share the same request with
 // Continue Learning. Revalidate when going back up the learning hierarchy,
@@ -38,9 +39,21 @@ pub fn learning_visit(path: &str, previous: Option<(bool, i64)>, now: i64) -> Op
 }
 
 fn provide_learning_data() {
+    provide_prefetch();
     let path = use_location().pathname;
+    let started = Utc::now().timestamp_millis();
     let visit = Memo::new(move |previous: Option<&Option<(bool, i64)>>| {
-        path.with(|path| learning_visit(path, previous.copied().flatten(), Utc::now().timestamp_millis()))
+        // The initial server and client renders must agree on the resource
+        // key or hydration refetches and replaces the streamed Suspense
+        // content. A fixed initial stamp keeps them identical; real
+        // timestamps (and the 60s revisit window) apply from the first
+        // client-side navigation onward.
+        let now = if previous.is_none() {
+            0
+        } else {
+            Utc::now().timestamp_millis() - started
+        };
+        path.with(|path| learning_visit(path, previous.copied().flatten(), now))
     });
     let enrolled = Resource::new(
         move || visit.get().map(|(_, start)| start),
@@ -72,12 +85,17 @@ fn provide_learning_data() {
     let catalog = Resource::new(
         move || catalog_key.get(),
         |key| async move {
-            let Some((_, id)) = key else { return Vec::new() };
-            fetch_course_catalog(id)
+            let Some((_, id)) = key else { return Some(Vec::new()) };
+            let rows = fetch_course_catalog(id.clone())
                 .await
                 .ok()
-                .and_then(|res| res.data)
-                .unwrap_or_default()
+                .and_then(|res| res.data);
+            // Retry a failed full catalog read once. A successful empty
+            // catalog is authoritative, and recommendations are optional.
+            if rows.is_some() || id.is_some() {
+                return rows;
+            }
+            fetch_course_catalog(None).await.ok().and_then(|res| res.data)
         },
     );
     provide_context(catalog);
@@ -134,11 +152,17 @@ pub fn AppLayout() -> impl IntoView {
     );
     provide_context(nearby);
 
+    // Events needs only the event list. Keep favorites on the trip back to
+    // Home, but skip the extra request when opening Events directly.
+    let saved_key = Memo::new(move |previous: Option<&Option<u64>>| {
+        path.with(|path| match path.trim_end_matches('/') {
+            "/home" | "/mosques" => Some(favorites.revision()),
+            "/events" => previous.copied().flatten(),
+            _ => None,
+        })
+    });
     let saved = Resource::new(
-        move || path.with(|path| {
-            matches!(path.trim_end_matches('/'), "/home" | "/mosques" | "/events")
-                .then(|| favorites.revision())
-        }),
+        move || saved_key.get(),
         |key| async move {
             if key.is_none() {
                 return Vec::new();

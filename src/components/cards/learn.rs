@@ -1,7 +1,41 @@
 use leptos::prelude::*;
 use leptos_router::components::A;
 
-use crate::components::icons::{CircleCheckIcon, ClockIcon, BookOpenIcon};
+use crate::components::icons::{BookOpenIcon, CircleCheckIcon, ClockIcon};
+use crate::pages::prefetch::{course, courses, warm};
+
+/// Rebuild an Unsplash URL at the size the card actually renders, so a
+/// full-resolution source image never downloads for a 640px slot. Other
+/// hosts are returned unchanged (no resizing contract to rely on).
+fn sized_image(url: &str, width: u32, height: u32) -> String {
+    if !url.contains("images.unsplash.com") {
+        return url.to_string();
+    }
+    let (base, query) = url.split_once('?').unwrap_or((url, ""));
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|param| {
+            !param.is_empty()
+                && !param.starts_with("w=")
+                && !param.starts_with("h=")
+                && !param.starts_with("q=")
+        })
+        .collect();
+    let mut params = kept.join("&");
+    if !params.is_empty() {
+        params.push('&');
+    }
+    format!("{base}?{params}w={width}&h={height}&q=80")
+}
+
+fn course_prefetch(href: &str) -> impl Fn() + Clone + use<> {
+    let course_id = href.strip_prefix("/learn/courses/").map(str::to_owned);
+    let requests = courses();
+    move || {
+        let Some(id) = &course_id else { return };
+        warm(requests, id.clone(), course(id.clone()));
+    }
+}
 
 #[component]
 pub fn ContinueLearningCard(
@@ -14,11 +48,21 @@ pub fn ContinueLearningCard(
     cta_label: String,
     cta_href: String,
     #[prop(optional)] img_link: Option<String>,
+    #[prop(optional)] img_loading: Option<String>,
+    #[prop(optional)] img_fetchpriority: Option<String>,
 ) -> impl IntoView {
-    let img_link = img_link.unwrap_or_else(|| {
-        "https://images.unsplash.com/photo-1501504905252-473c47e087f8?w=128&h=128&fit=crop"
-            .to_string()
-    });
+    let img_link = sized_image(
+        &img_link.unwrap_or_else(|| {
+            "https://images.unsplash.com/photo-1501504905252-473c47e087f8?w=128&h=128&fit=crop"
+                .to_string()
+        }),
+        640,
+        480,
+    );
+    let img_loading = img_loading.unwrap_or_else(|| "lazy".to_string());
+    let img_fetchpriority = img_fetchpriority.filter(|value| !value.is_empty());
+    let on_enter = course_prefetch(&cta_href);
+    let on_focus = on_enter.clone();
 
     view! {
         <article class="min-w-0 overflow-hidden rounded-2xl bg-linear-to-br from-purple-100 to-indigo-100 p-5 shadow-md sm:p-6 md:px-8 md:py-7 dark:from-indigo-900/60 dark:to-purple-900/60">
@@ -26,7 +70,10 @@ pub fn ContinueLearningCard(
                 <div class="w-full overflow-hidden rounded-xl lg:w-64 lg:shrink-0 lg:self-stretch">
                     <img
                     src = {img_link}
-                    loading="lazy"
+                    loading=img_loading
+                    fetchpriority=img_fetchpriority
+                    width="640"
+                    height="480"
                     decoding="async"
                         alt="Continue Learning"
                         class="h-48 w-full object-cover sm:h-56 lg:h-full lg:min-h-64"
@@ -75,8 +122,10 @@ pub fn ContinueLearningCard(
 
                     <div class="w-full shrink-0 sm:w-auto">
                         <A
-                            href=cta_href
+                            href=cta_href.clone()
                             attr:class="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-indigo-400 px-8 py-3 font-semibold text-white shadow-lg transition hover:bg-indigo-500 hover:shadow-xl sm:w-auto xl:w-auto"
+                            on:mouseenter=move |_| on_enter()
+                            on:focus=move |_| on_focus()
                         >
                             {cta_label}
                         </A>
@@ -99,15 +148,25 @@ pub fn CourseCard(
     lesson_count: String,
     #[prop(optional)] progress_percent: Option<u8>,
     #[prop(optional)] img_link: Option<String>,
+    #[prop(optional)] img_loading: Option<String>,
+    #[prop(optional)] img_fetchpriority: Option<String>,
     instructor_initials: String,
     instructor_name: String,
     cta_label: String,
     cta_href: String,
 ) -> impl IntoView {
     let image_alt = format!("{} course cover", title);
-    let img_link = img_link.unwrap_or_else(|| {
-        "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?auto=format&fit=crop&w=640&h=360&q=80".to_string()
-    });
+    let img_link = sized_image(
+        &img_link.unwrap_or_else(|| {
+            "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?auto=format&fit=crop&w=640&h=360&q=80".to_string()
+        }),
+        640,
+        360,
+    );
+    let img_loading = img_loading.unwrap_or_else(|| "lazy".to_string());
+    let img_fetchpriority = img_fetchpriority.filter(|value| !value.is_empty());
+    let on_enter = course_prefetch(&cta_href);
+    let on_focus = on_enter.clone();
 
     let progress_view = progress_percent.map(|progress_percent| {
         view! {
@@ -132,7 +191,10 @@ pub fn CourseCard(
             <div class="mb-5 overflow-hidden rounded-xl bg-sky-100 dark:bg-sky-400/10">
                 <img
                     src=img_link
-                    loading="lazy"
+                    loading=img_loading
+                    fetchpriority=img_fetchpriority
+                    width="640"
+                    height="360"
                     decoding="async"
                     alt=image_alt
                     class="h-40 w-full object-cover transition duration-300 ease-out group-hover:scale-105 md:h-50"
@@ -182,8 +244,10 @@ pub fn CourseCard(
             </div>
 
             <A
-                href=cta_href
+                href=cta_href.clone()
                 attr:class="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-indigo-400 py-3 font-semibold text-white transition hover:bg-indigo-500"
+                on:mouseenter=move |_| on_enter()
+                on:focus=move |_| on_focus()
             >
                 {cta_label}
             </A>

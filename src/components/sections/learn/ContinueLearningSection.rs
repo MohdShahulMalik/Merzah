@@ -25,7 +25,10 @@ pub fn ContinueLearningSection(courses: Vec<EnrollmentProgress>) -> impl IntoVie
             Some((course, description))
         })
         .min_by_key(|(course, _)| {
-            (course.progress_percent <= 0.0, Reverse(course.last_accessed_at))
+            (
+                course.progress_percent <= 0.0,
+                Reverse(course.last_accessed_at),
+            )
         });
 
     view! {
@@ -48,6 +51,8 @@ pub fn ContinueLearningSection(courses: Vec<EnrollmentProgress>) -> impl IntoVie
                                 "https://images.unsplash.com/photo-1501504905252-473c47e087f8?w=128&h=128&fit=crop"
                                     .to_string()
                             })
+                            img_loading="eager".to_string()
+                            img_fetchpriority="high".to_string()
                         />
                     }.into_any()
                 }

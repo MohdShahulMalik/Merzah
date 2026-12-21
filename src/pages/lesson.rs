@@ -1,14 +1,19 @@
 use leptos::prelude::*;
 use leptos::reactive::spawn_local;
+use leptos_meta::Link;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 
-use crate::components::icons::{ClapperboardIcon, ExternalLinkIcon, FileTextIcon, HeadphonesIcon, InboxIcon, BookIcon, PuzzleIcon};
+use crate::components::icons::{
+    BookIcon, ClapperboardIcon, ExternalLinkIcon, FileTextIcon, HeadphonesIcon, InboxIcon,
+    PuzzleIcon,
+};
 use crate::models::education::LessonContentType;
-use crate::pages::layout::Enrollments;
+use crate::components::skeleton::progress;
 use crate::models::quiz::{QuestionType, QuizAnswer, QuizOnClient, QuizSubmission};
+use crate::pages::layout::Enrollments;
 use crate::server_functions::education::complete_lesson;
-use crate::server_functions::education::fetch_lesson_details;
+use crate::pages::prefetch::{lesson as load_lesson, lessons, take, warm};
 use crate::server_functions::education_gamification::fetch_lesson_sidebar;
 use crate::server_functions::education_quiz::fetch_quiz_for_lesson;
 use crate::server_functions::education_quiz::submit_quiz;
@@ -21,7 +26,9 @@ fn content_type_icon(content_type: &LessonContentType) -> AnyView {
         LessonContentType::Video => view! { <ClapperboardIcon class="h-4 w-4" /> }.into_any(),
         LessonContentType::Audio => view! { <HeadphonesIcon class="h-4 w-4" /> }.into_any(),
         LessonContentType::Pdf => view! { <BookIcon class="h-4 w-4" /> }.into_any(),
-        LessonContentType::ExternalLink => view! { <ExternalLinkIcon class="h-4 w-4" /> }.into_any(),
+        LessonContentType::ExternalLink => {
+            view! { <ExternalLinkIcon class="h-4 w-4" /> }.into_any()
+        }
         LessonContentType::Mixed => view! { <PuzzleIcon class="h-4 w-4" /> }.into_any(),
     }
 }
@@ -43,7 +50,10 @@ fn content_type_label(content_type: &LessonContentType) -> &'static str {
 // None and fall back to the <video> tag.
 fn youtube_embed_url(url: &str) -> Option<String> {
     let trimmed = url.trim();
-    if !(trimmed.contains("youtube.com") || trimmed.contains("youtu.be")) {
+    if !(trimmed.contains("youtube.com")
+        || trimmed.contains("youtube-nocookie.com")
+        || trimmed.contains("youtu.be"))
+    {
         return None;
     }
 
@@ -62,14 +72,21 @@ fn youtube_embed_url(url: &str) -> Option<String> {
     }
 
     if let Some(id) = v_param {
-        return Some(format!("https://www.youtube.com/embed/{}", id));
+        return Some(format!(
+            "https://www.youtube-nocookie.com/embed/{}?rel=0&playsinline=1",
+            id
+        ));
     }
     if let Some(list) = list_param {
         if trimmed.contains("/embed/videoseries") {
-            return Some(trimmed.to_string());
+            return Some(
+                trimmed
+                    .replace("www.youtube.com", "www.youtube-nocookie.com")
+                    .replace("youtube.com", "youtube-nocookie.com"),
+            );
         }
         return Some(format!(
-            "https://www.youtube.com/embed/videoseries?list={}",
+            "https://www.youtube-nocookie.com/embed/videoseries?list={}&rel=0&playsinline=1",
             list
         ));
     }
@@ -81,12 +98,118 @@ fn youtube_embed_url(url: &str) -> Option<String> {
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         {
             if trimmed.contains("/embed/") {
-                return Some(trimmed.to_string());
+                return Some(
+                    trimmed
+                        .replace("www.youtube.com", "www.youtube-nocookie.com")
+                        .replace("youtube.com", "youtube-nocookie.com"),
+                );
             }
-            return Some(format!("https://www.youtube.com/embed/{}", segment));
+            return Some(format!(
+                "https://www.youtube-nocookie.com/embed/{}?rel=0&playsinline=1",
+                segment
+            ));
         }
     }
     None
+}
+
+/// Video id from a `youtube-nocookie.com/embed/<id>` URL, for the facade
+/// thumbnail. Playlists (`embed/videoseries`) have no single video.
+fn youtube_video_id(embed_url: &str) -> Option<String> {
+    let rest = embed_url.split("/embed/").nth(1)?;
+    let id = rest
+        .split(['?', '&', '/'])
+        .next()
+        .unwrap_or_default()
+        .trim();
+    if id == "videoseries"
+        || !(6..=20).contains(&id.len())
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return None;
+    }
+    Some(id.to_string())
+}
+
+/// Lite YouTube embed: a thumbnail and play button cost one small image,
+/// while the real iframe pulls in hundreds of KB of player JS. The iframe
+/// (on the nocookie domain, autoplaying) is only created after the click
+/// that asks for it, and the player domains are preconnected up front so
+/// that click starts playing immediately.
+#[component]
+fn YoutubePlayer(embed_url: String, thumbnail_url: Option<String>, title: String) -> impl IntoView {
+    let playing = RwSignal::new(false);
+    let poster = thumbnail_url
+        .filter(|url| !url.trim().is_empty())
+        .or_else(|| {
+            youtube_video_id(&embed_url)
+                .map(|id| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
+        });
+    let play_url = {
+        let separator = if embed_url.contains('?') { "&" } else { "?" };
+        format!("{embed_url}{separator}autoplay=1")
+    };
+    let button_label = format!("Play video: {title}");
+    let title_for_frame = title.clone();
+
+    view! {
+        <Link rel="preconnect" href="https://www.youtube-nocookie.com"/>
+        <Link rel="preconnect" href="https://i.ytimg.com"/>
+        <div class="relative aspect-video w-full overflow-hidden rounded-2xl border border-stroke-muted bg-black shadow-md">
+            {move || {
+                if playing.get() {
+                    view! {
+                        <iframe
+                            src=play_url.clone()
+                            title=title_for_frame.clone()
+                            class="absolute inset-0 h-full w-full border-0"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                            referrerpolicy="strict-origin-when-cross-origin"
+                            allowfullscreen
+                        ></iframe>
+                    }
+                    .into_any()
+                } else {
+                    view! {
+                        <button
+                            type="button"
+                            class="group absolute inset-0 h-full w-full cursor-pointer focus-visible:outline-none"
+                            aria-label=button_label.clone()
+                            on:click=move |_| playing.set(true)
+                        >
+                            {poster
+                                .as_ref()
+                                .map(|url| {
+                                    view! {
+                                        <img
+                                            src=url.clone()
+                                            alt=""
+                                            loading="eager"
+                                            fetchpriority="high"
+                                            decoding="async"
+                                            width="640"
+                                            height="360"
+                                            class="h-full w-full object-cover"
+                                        />
+                                    }
+                                })}
+                            <span
+                                class="absolute left-1/2 top-1/2 grid h-14 w-20 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-2xl border border-white/25 bg-black/75 shadow-lg transition-colors duration-200 group-hover:bg-black/90 group-focus-visible:outline-2 group-focus-visible:outline-offset-4 group-focus-visible:outline-white"
+                                aria-hidden="true"
+                            >
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="white" class="ml-0.5">
+                                    <path d="M8 5v14l11-7z" />
+                                </svg>
+                            </span>
+                        </button>
+                    }
+                    .into_any()
+                }
+            }}
+        </div>
+    }
 }
 
 fn format_clock(total_seconds: i32) -> String {
@@ -106,44 +229,48 @@ pub fn LessonPage() -> impl IntoView {
     let params = use_params_map();
     let lesson_id = move || params.with(|p| p.get("lesson_id").unwrap_or_default());
 
+    let requests = lessons();
     let lesson = Resource::new(
         move || lesson_id(),
-        |lesson_id: String| async move {
+        move |lesson_id: String| async move {
             if lesson_id.is_empty() {
                 return None;
             }
 
-            fetch_lesson_details(lesson_id)
-                .await
-                .ok()
-                .and_then(|res| res.data)
+            if let Some(detail) = take(requests, &lesson_id).await {
+                return Some(detail);
+            }
+            load_lesson(lesson_id).await
         },
     );
 
     let my_courses = expect_context::<Enrollments>();
     let sidebar = Resource::new(
         || (),
-        |_| async move {
-            fetch_lesson_sidebar()
-                .await
-                .ok()
-                .and_then(|res| res.data)
-        },
+        |_| async move { fetch_lesson_sidebar().await.ok().and_then(|res| res.data) },
     );
 
-    let quiz = Resource::new(
-        lesson_id,
-        move |id| async move {
-            let detail = lesson.await?;
-            if !detail.has_quiz || detail.id != id {
-                return None;
+    // Fetch the quiz in parallel with the lesson instead of after it: the
+    // server answers None cheaply when the lesson has no quiz.
+    let quiz = Resource::new(lesson_id, move |id| async move {
+        if id.is_empty() {
+            return None;
+        }
+        fetch_quiz_for_lesson(id)
+            .await
+            .ok()
+            .and_then(|res| res.data)
+    });
+
+    Effect::new(move |_| {
+        lesson.with(|value| {
+            if let Some(Some(detail)) = value {
+                for id in [&detail.prev_lesson_id, &detail.next_lesson_id].into_iter().flatten() {
+                    warm(requests, id.clone(), load_lesson(id.clone()));
+                }
             }
-            fetch_quiz_for_lesson(detail.id)
-                .await
-                .ok()
-                .and_then(|res| res.data)
-        },
-    );
+        });
+    });
 
     let completing = RwSignal::new(false);
     let complete_error = RwSignal::new(None::<String>);
@@ -227,7 +354,10 @@ pub fn LessonPage() -> impl IntoView {
 
         let answers: Vec<QuizAnswer> = answers_map
             .into_iter()
-            .map(|(question_id, answer)| QuizAnswer { question_id, answer })
+            .map(|(question_id, answer)| QuizAnswer {
+                question_id,
+                answer,
+            })
             .collect();
 
         spawn_local(async move {
@@ -256,7 +386,7 @@ pub fn LessonPage() -> impl IntoView {
                         <div class="h-10 w-56 rounded-xl bg-surface-700"></div>
                         <div class="h-72 w-full rounded-3xl border border-stroke-muted bg-surface-700 shadow-sm"></div>
                         <div class="h-40 w-full rounded-2xl border border-stroke-muted bg-surface-700"></div>
-                        <p class="text-sm text-foreground-600">"Loading lesson…"</p>
+                        <span role="status" class="sr-only">"Loading lesson"</span>
                     </div>
                 }
             }>
@@ -356,15 +486,11 @@ pub fn LessonPage() -> impl IntoView {
                                                         let title = detail.title.clone();
 
                                                         view! {
-                                                            <div class="relative aspect-video w-full overflow-hidden rounded-2xl border border-stroke-muted bg-black shadow-md">
-                                                                <iframe
-                                                                    src=embed_url
-                                                                    title=title
-                                                                    class="h-full w-full border-0"
-                                                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                                                                    referrerpolicy="strict-origin-when-cross-origin"
-                                                                ></iframe>
-                                                            </div>
+                                                            <YoutubePlayer
+                                                                embed_url=embed_url
+                                                                thumbnail_url=poster.clone()
+                                                                title=title
+                                                            />
                                                         }
                                                         .into_any()
                                                     } else {
@@ -372,6 +498,7 @@ pub fn LessonPage() -> impl IntoView {
                                                             <div class="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-stroke-muted bg-indigo-400 shadow-md">
                                                                 <video
                                                                     controls=true
+                                                                    preload="metadata"
                                                                     src=url
                                                                     poster=poster.unwrap_or_default()
                                                                     class="h-full w-full object-cover"
@@ -416,7 +543,7 @@ pub fn LessonPage() -> impl IntoView {
                                                 .map(|url| {
                                                     view! {
                                                         <div class="relative aspect-[16/10] w-full overflow-hidden rounded-2xl border border-stroke-muted bg-indigo-400 shadow-md">
-                                                                <img src=url alt=detail.title.clone() class="block h-full w-full object-cover" />
+                                                                <img src=url alt=detail.title.clone() loading="eager" fetchpriority="high" decoding="async" width="640" height="400" class="block h-full w-full object-cover" />
                                                             </div>
                                                     }
                                                 })}
@@ -471,7 +598,7 @@ pub fn LessonPage() -> impl IntoView {
                                             <section class="min-w-0 space-y-2">
                                                 <h2 class="text-lg font-bold text-foreground-900">"Completion"</h2>
 
-                                                <Suspense fallback=|| view! { <p>"Loading your courses…"</p> }>
+                                                <Suspense fallback=progress>
                                                 {move || {
                                                 let is_enrolled = my_courses.with(|rows| rows.as_ref().and_then(Option::as_deref).unwrap_or_default()
                                                     .iter().any(|row| row.course_id == enrollment_id));

@@ -17,18 +17,43 @@ use crate::models::catalog_entry::CatalogEntry;
 use crate::pages::layout::{Catalog, Enrollments};
 use crate::server_functions::education_roadmap::fetch_roadmaps;
 
+/// Layout-shaped skeleton so sections stream in without shifting the page.
+fn cards_skeleton() -> AnyView {
+    view! {
+        <div class="flex min-w-0 gap-4 overflow-hidden pb-4 sm:gap-6" aria-hidden="true">
+            {(0..4)
+                .map(|_| {
+                    view! {
+                        <div class="w-72 shrink-0 animate-pulse overflow-hidden rounded-2xl bg-surface-700 p-5 shadow-md sm:p-6">
+                            <div class="mb-5 h-40 rounded-xl bg-surface-800"></div>
+                            <div class="mb-2 h-4 w-24 rounded bg-surface-800"></div>
+                            <div class="mb-2 h-6 w-full rounded bg-surface-800"></div>
+                            <div class="mb-4 h-4 w-3/4 rounded bg-surface-800"></div>
+                            <div class="h-11 w-full rounded-xl bg-surface-800"></div>
+                        </div>
+                    }
+                })
+                .collect_view()}
+        </div>
+    }
+    .into_any()
+}
+
 #[component]
 pub fn Learn() -> impl IntoView {
     let enrolled = expect_context::<Enrollments>();
     let catalog = expect_context::<Catalog>();
 
-    let roadmaps = Resource::new(|| (), |_| async move {
-        fetch_roadmaps()
-            .await
-            .ok()
-            .and_then(|res| res.data)
-            .unwrap_or_default()
-    });
+    let roadmaps = Resource::new(
+        || (),
+        |_| async move {
+            fetch_roadmaps()
+                .await
+                .ok()
+                .and_then(|res| res.data)
+                .unwrap_or_default()
+        },
+    );
 
     let filter_groups = vec![
         FilterGroup::new(
@@ -83,31 +108,40 @@ pub fn Learn() -> impl IntoView {
         }
     };
 
-    let filtered_catalog = move || -> Vec<CatalogEntry> {
+    let filtered_catalog = move || -> Option<Vec<CatalogEntry>> {
         let query = search.get().trim().to_lowercase();
         let selection = active.get();
-        let category = selection.first().cloned().unwrap_or_else(|| "All".to_string());
-        let difficulty = selection.get(1).cloned().unwrap_or_else(|| "All".to_string());
+        let category = selection
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "All".to_string());
+        let difficulty = selection
+            .get(1)
+            .cloned()
+            .unwrap_or_else(|| "All".to_string());
 
         catalog.with(|rows| {
-            rows.as_deref().unwrap_or_default()
-                .iter()
-                .filter(|entry| {
-                    let course = &entry.course;
-                    let matches_query = query.is_empty()
-                        || entry.track_name.to_lowercase().contains(&query)
-                        || course.title.to_lowercase().contains(&query)
-                        || course.short_description.to_lowercase().contains(&query)
-                        || course.educator_name.to_lowercase().contains(&query);
-                    let matches_category = category == default_category
-                        || entry.track_name.eq_ignore_ascii_case(&category);
-                    let matches_difficulty = difficulty == default_difficulty
-                        || format!("{:?}", course.level).eq_ignore_ascii_case(&difficulty);
+            Some(
+                rows.as_ref()?
+                    .as_ref()?
+                    .iter()
+                    .filter(|entry| {
+                        let course = &entry.course;
+                        let matches_query = query.is_empty()
+                            || entry.track_name.to_lowercase().contains(&query)
+                            || course.title.to_lowercase().contains(&query)
+                            || course.short_description.to_lowercase().contains(&query)
+                            || course.educator_name.to_lowercase().contains(&query);
+                        let matches_category = category == default_category
+                            || entry.track_name.eq_ignore_ascii_case(&category);
+                        let matches_difficulty = difficulty == default_difficulty
+                            || format!("{:?}", course.level).eq_ignore_ascii_case(&difficulty);
 
-                    matches_query && matches_category && matches_difficulty
-                })
-                .cloned()
-                .collect()
+                        matches_query && matches_category && matches_difficulty
+                    })
+                    .cloned()
+                    .collect(),
+            )
         })
     };
 
@@ -120,12 +154,20 @@ pub fn Learn() -> impl IntoView {
                 active=active
             />
 
-            <Suspense fallback=move || view! {
-                <p class="text-sm text-foreground-600">"Searching courses…"</p>
-            }>
+            <Suspense fallback=cards_skeleton>
             {move || {
                 if searching() {
-                    let matches = filtered_catalog();
+                    let Some(matches) = filtered_catalog() else {
+                        return view! {
+                            <div role="status" class="space-y-2 text-foreground-900">
+                                <p>"Couldn't load courses."</p>
+                                <button type="button" class="min-h-[44px] cursor-pointer font-medium text-sky-600 dark:text-sky-400"
+                                    on:click=move |_| catalog.refetch()>
+                                    "Try again"
+                                </button>
+                            </div>
+                        }.into_any();
+                    };
                     let count = matches.len();
                     let count_label = if count == 1 { "course" } else { "courses" };
                     let reset_selection = vec![reset_category.clone(), reset_difficulty.clone()];
@@ -191,6 +233,16 @@ pub fn Learn() -> impl IntoView {
                                                                 "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?auto=format&fit=crop&w=640&h=360&q=80"
                                                                     .to_string()
                                                             })
+                                                        img_loading=if index == 0 {
+                                                            "eager".to_string()
+                                                        } else {
+                                                            "lazy".to_string()
+                                                        }
+                                                        img_fetchpriority=if index == 0 {
+                                                            "high".to_string()
+                                                        } else {
+                                                            String::new()
+                                                        }
                                                     />
                                                 }
                                             })
@@ -205,9 +257,7 @@ pub fn Learn() -> impl IntoView {
                 } else {
                     view! {
                         <>
-                            <Suspense fallback=move || view! {
-                                <p class="text-sm text-foreground-600">"Loading your courses…"</p>
-                            }>
+                            <Suspense fallback=cards_skeleton>
                                 {move || {
                                     let courses = enrolled.get().flatten().unwrap_or_default();
                                     view! { <ContinueLearningSection courses=courses /> }
@@ -222,12 +272,10 @@ pub fn Learn() -> impl IntoView {
                                     </A>
                                 </div>
 
-                                <Suspense fallback=move || view! {
-                                    <p class="text-sm text-foreground-600">"Loading featured courses…"</p>
-                                }>
+                                <Suspense fallback=cards_skeleton>
                                     {move || {
                                         let entries = catalog.with(|rows| {
-                                            rows.as_deref().unwrap_or_default().iter()
+                                            rows.as_ref().and_then(Option::as_deref).unwrap_or_default().iter()
                                                 .take(FEATURED_COUNT)
                                                 .cloned()
                                                 .collect::<Vec<_>>()
@@ -245,9 +293,7 @@ pub fn Learn() -> impl IntoView {
                                     </A>
                                 </div>
 
-                                <Suspense fallback=move || view! {
-                                    <p class="text-sm text-foreground-600">"Loading learning paths…"</p>
-                                }>
+                                <Suspense fallback=cards_skeleton>
                                     {move || {
                                         let path_roadmaps = roadmaps.get().unwrap_or_default();
                                         let path_enrolled = enrolled.get().flatten().unwrap_or_default();
@@ -261,11 +307,9 @@ pub fn Learn() -> impl IntoView {
                             <section class="min-w-0 space-y-6">
                                 <h1 class="min-w-0 text-2xl font-bold text-foreground-900 sm:text-3xl text-balance">"Recommended for You"</h1>
 
-                                <Suspense fallback=move || view! {
-                                    <p class="text-sm text-foreground-600">"Loading recommendations…"</p>
-                                }>
+                                <Suspense fallback=cards_skeleton>
                                     {move || {
-                                        let entries = catalog.get().unwrap_or_default();
+                                        let entries = catalog.get().flatten().unwrap_or_default();
                                         view! { <RecommendedCoursesSection catalog=entries /> }
                                     }}
                                 </Suspense>

@@ -79,6 +79,16 @@ pub fn FeaturedCoursesSection(catalog: Vec<CatalogEntry>) -> impl IntoView {
                             "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?auto=format&fit=crop&w=640&h=360&q=80"
                                 .to_string()
                         })
+                    img_loading=if idx.get() == 0 {
+                        "eager".to_string()
+                    } else {
+                        "lazy".to_string()
+                    }
+                    img_fetchpriority=if idx.get() == 0 {
+                        "high".to_string()
+                    } else {
+                        String::new()
+                    }
                 />
             </ForEnumerate>
             <Show when=move || empty>

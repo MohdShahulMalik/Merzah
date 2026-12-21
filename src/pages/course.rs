@@ -4,9 +4,10 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
 
 use crate::components::icons::{BookOpenIcon, SearchXIcon, SproutIcon};
+use crate::components::skeleton::{cards, progress};
 use crate::models::education::LessonContentType;
 use crate::server_functions::education::enroll_course;
-use crate::server_functions::education::fetch_course_details;
+use crate::pages::prefetch::{course as load_course, courses, take};
 use crate::pages::layout::{Catalog, Enrollments};
 
 const NOT_LOGGED_IN: &str = "You are not logged in";
@@ -57,17 +58,18 @@ pub fn CourseDetailPage() -> impl IntoView {
     let params = use_params_map();
     let course_id = move || params.with(|p| p.get("course_id").unwrap_or_default());
 
+    let requests = courses();
     let course = Resource::new(
         move || course_id(),
-        |course_id: String| async move {
+        move |course_id: String| async move {
             if course_id.is_empty() {
                 return None;
             }
 
-            fetch_course_details(course_id)
-                .await
-                .ok()
-                .and_then(|res| res.data)
+            if let Some(detail) = take(requests, &course_id).await {
+                return Some(detail);
+            }
+            load_course(course_id).await
         },
     );
 
@@ -141,7 +143,7 @@ pub fn CourseDetailPage() -> impl IntoView {
                             </div>
                             <div class="h-56 w-full rounded-2xl border border-stroke-muted bg-surface-700"></div>
                         </div>
-                        <p class="text-sm text-foreground-600">"Loading course…"</p>
+                        <span role="status" class="sr-only">"Loading course"</span>
                     </div>
                 }
             }>
@@ -283,7 +285,7 @@ pub fn CourseDetailPage() -> impl IntoView {
                                     <section class="space-y-2">
                                         <h2 class="text-lg font-bold text-foreground-900">"Enrollment"</h2>
 
-                                        <Suspense fallback=|| view! { <p>"Loading your courses…"</p> }>
+                                        <Suspense fallback=progress>
                                         {move || {
                                             let progress = my_courses.with(|rows| {
                                                 rows.as_ref()?.as_ref()?.iter().find(|row| row.course_id == enrollment_id)
@@ -586,10 +588,10 @@ pub fn CourseDetailPage() -> impl IntoView {
 
                                     <section class="min-w-0 space-y-4">
                                         <h2 class="text-lg font-bold text-foreground-900">"Recommended next"</h2>
-                                        <Suspense fallback=|| view! { <p>"Loading recommendations…"</p> }>
+                                        <Suspense fallback=|| cards("Loading recommendations", "grid gap-4 sm:grid-cols-2 lg:grid-cols-3", 3, false)>
                                             {move || {
                                                 let rec_entries = catalog.with(|rows| {
-                                                    rows.as_deref().unwrap_or_default().iter()
+                                                    rows.as_ref().and_then(Option::as_deref).unwrap_or_default().iter()
                                                         .filter(|entry| entry.course.id != recommendation_id)
                                                         .take(3)
                                                         .cloned()
