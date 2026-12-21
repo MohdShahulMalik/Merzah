@@ -1,6 +1,4 @@
-use chrono::{
-    DateTime, Datelike, Duration, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Utc,
-};
+use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use std::cmp::min;
 
 #[cfg(feature = "ssr")]
@@ -120,7 +118,10 @@ fn days_in_month(year: i32, month: u32) -> u32 {
 }
 
 #[cfg(feature = "ssr")]
-pub async fn rotate_event(event: Event, db: &Surreal<Client>) -> Result<bool, surrealdb::types::Error> {
+pub async fn rotate_event(
+    event: Event,
+    db: &Surreal<Client>,
+) -> Result<bool, surrealdb::types::Error> {
     use tracing::{error, info};
 
     let Some(pattern) = event.recurrence_pattern.clone() else {
@@ -128,7 +129,10 @@ pub async fn rotate_event(event: Event, db: &Surreal<Client>) -> Result<bool, su
     };
 
     let Some(next_date) = calculate_next_date(event.date.into_inner(), pattern) else {
-        error!("Failed to calculate next date for event {}", event.id.to_sql());
+        error!(
+            "Failed to calculate next date for event {}",
+            event.id.to_sql()
+        );
         return Ok(false);
     };
 
@@ -137,7 +141,10 @@ pub async fn rotate_event(event: Event, db: &Surreal<Client>) -> Result<bool, su
             db.query("DELETE $event")
                 .bind(("event", event.id.clone()))
                 .await?;
-            info!("Deleted event {} - recurrence series ended", event.id.to_sql());
+            info!(
+                "Deleted event {} - recurrence series ended",
+                event.id.to_sql()
+            );
             return Ok(false);
         }
     }
@@ -152,7 +159,9 @@ pub async fn rotate_event(event: Event, db: &Surreal<Client>) -> Result<bool, su
 }
 
 #[cfg(feature = "ssr")]
-pub async fn check_and_rotate_events(db: &Surreal<Client>) -> Result<usize, surrealdb::types::Error> {
+pub async fn check_and_rotate_events(
+    db: &Surreal<Client>,
+) -> Result<usize, surrealdb::types::Error> {
     use tracing::{error, info};
 
     let search_query = r#"
