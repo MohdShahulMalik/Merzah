@@ -92,7 +92,6 @@ pub fn App() -> impl IntoView {
         // injects a stylesheet into the document <head>
         // id=leptos means cargo-leptos will hot-reload this stylesheet
         <Stylesheet id="leptos" href="/pkg/merzah.css"/>
-        <Stylesheet id="amiri" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap"/>
 
         // sets the document title
         <Title text="Merzah"/>
@@ -100,6 +99,17 @@ pub fn App() -> impl IntoView {
         // sets the tab icon; without this Chrome only implicitly requests
         // /favicon.ico, which it may not retry in production
         <Link rel="icon" href="/favicon.ico" type_="image/x-icon"/>
+
+        // Preload the landing serif italic. This must live at the App level
+        // with the other meta tags: inside the Landing route view it broke
+        // hydration (marker mismatch on the following root <div>).
+        <Link
+            rel="preload"
+            href="/assets/fonts/source-serif-4-v15-latin-italic.woff2"
+            as_="font"
+            type_="font/woff2"
+            crossorigin="anonymous"
+        />
 
         <Router>
             <main>

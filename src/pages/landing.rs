@@ -1,5 +1,4 @@
 use leptos::prelude::*;
-use leptos_meta::Link;
 
 use crate::components::footer::Footer;
 use crate::components::icons::SearchIcon;
@@ -7,13 +6,6 @@ use crate::components::icons::SearchIcon;
 #[component]
 pub fn Landing() -> impl IntoView {
     view! {
-        <Link
-            rel="preload"
-            href="/assets/fonts/source-serif-4-v15-latin-italic.woff2"
-            as_="font"
-            type_="font/woff2"
-            crossorigin="anonymous"
-        />
         <div class="font-sans antialiased overflow-x-hidden bg-surface-800 text-foreground-900">
             // ============================ HERO ============================
             <header class="relative flex flex-col text-center">
