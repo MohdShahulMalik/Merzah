@@ -1,8 +1,13 @@
+#[cfg(feature = "ssr")]
+use std::sync::Arc;
+#[cfg(feature = "ssr")]
+use std::time::Duration;
+
 use leptos::{prelude::ServerFnError, server_fn::codec::Json, *};
 #[cfg(feature = "ssr")]
 use serde::Deserialize;
 #[cfg(feature = "ssr")]
-use surrealdb::types::{RecordId, ToSql, SurrealValue};
+use surrealdb::types::{RecordId, SurrealValue, ToSql};
 #[cfg(feature = "ssr")]
 use tracing::error;
 
@@ -12,16 +17,18 @@ use crate::models::api_responses::ApiResponse;
 #[cfg(feature = "ssr")]
 use crate::models::education::Course;
 #[cfg(feature = "ssr")]
+use crate::models::education::EnrollmentProgress;
+#[cfg(feature = "ssr")]
 use crate::models::roadmap::RoadmapStatus;
 #[cfg(feature = "ssr")]
 use crate::models::roadmap::{Framework, Milestone, Roadmap};
-use crate::models::roadmap::{
-    FrameworkDetail, FrameworkOnClient, RoadmapDetail, RoadmapOnClient,
-};
+use crate::models::roadmap::{FrameworkDetail, FrameworkOnClient, RoadmapDetail, RoadmapOnClient};
 #[cfg(feature = "ssr")]
 use crate::models::roadmap::{MilestoneOnClient, RoadmapCourseOnClient};
 #[cfg(feature = "ssr")]
 use crate::services::course_stats::update_course_enrollment_count;
+#[cfg(feature = "ssr")]
+use crate::services::education_cache::{cached, invalidate_prefix, put};
 #[cfg(feature = "ssr")]
 use crate::utils::parsing::parse_record_id;
 #[cfg(feature = "ssr")]
@@ -56,38 +63,48 @@ pub async fn fetch_roadmaps() -> Result<ApiResponse<Vec<RoadmapOnClient>>, Serve
     };
     let responder = ServerResponse::new(response_options);
 
+    if let Ok(Some(roadmaps)) =
+        cached::<Arc<Vec<RoadmapOnClient>>, _>("roadmaps", Duration::from_secs(60), async {
+            Ok(None)
+        })
+        .await
+    {
+        return Ok(responder.ok((*roadmaps).clone()));
+    }
+
     let mut response = match education_read(&db, async |db| {
-        db
-            .query(
-                r#"SELECT type::string(id) AS id, title, slug, description, image_url,
+        db.query(
+            r#"SELECT type::string(id) AS id, title, slug, description, image_url,
                           difficulty, estimated_weeks, created_at,
                           (SELECT VALUE type::string(out) FROM roadmap_courses
                            WHERE in = $parent.id) AS course_ids
                    FROM roadmaps WHERE status = "published" AND deleted = false
                    ORDER BY created_at DESC"#,
-            )
-            .await
+        )
+        .await
     })
     .await
     {
         Ok(response) => response,
         Err(e) => {
             error!(?e, "Failed to fetch roadmaps");
-            return Ok(responder.internal_server_error(
-                "Failed to fetch roadmaps".to_string(),
-            ));
+            return Ok(responder.internal_server_error("Failed to fetch roadmaps".to_string()));
         }
     };
     let roadmaps: Vec<RoadmapOnClient> = match response.take(0) {
         Ok(roadmaps) => roadmaps,
         Err(e) => {
             error!(?e, "Failed to parse roadmaps");
-            return Ok(responder.internal_server_error(
-                "Failed to fetch roadmaps".to_string(),
-            ));
+            return Ok(responder.internal_server_error("Failed to fetch roadmaps".to_string()));
         }
     };
 
+    put::<Arc<Vec<RoadmapOnClient>>>(
+        "roadmaps",
+        Duration::from_secs(60),
+        Arc::new(roadmaps.clone()),
+    )
+    .await;
     Ok(responder.ok(roadmaps))
 }
 
@@ -176,16 +193,11 @@ pub async fn start_roadmap(roadmap_id: String) -> Result<ApiResponse<String>, Se
         Err(e) => return Ok(e),
     };
 
-    let roadmap: Option<Roadmap> = match db
-        .select(roadmap_id.clone())
-        .await
-    {
+    let roadmap: Option<Roadmap> = match db.select(roadmap_id.clone()).await {
         Ok(roadmap) => roadmap,
         Err(e) => {
             error!(?e, "Failed to fetch roadmap");
-            return Ok(responder.internal_server_error(
-                "Failed to start roadmap".to_string(),
-            ));
+            return Ok(responder.internal_server_error("Failed to start roadmap".to_string()));
         }
     };
     let _roadmap = match roadmap {
@@ -210,9 +222,7 @@ pub async fn start_roadmap(roadmap_id: String) -> Result<ApiResponse<String>, Se
         Ok(courses) => courses,
         Err(e) => {
             error!(?e, "Failed to parse roadmap courses");
-            return Ok(responder.internal_server_error(
-                "Failed to start roadmap".to_string(),
-            ));
+            return Ok(responder.internal_server_error("Failed to start roadmap".to_string()));
         }
     };
 
@@ -231,6 +241,8 @@ pub async fn start_roadmap(roadmap_id: String) -> Result<ApiResponse<String>, Se
         }
     }
 
+    invalidate_prefix::<Arc<Vec<EnrollmentProgress>>>(&format!("enrollments:{}", user.id.to_sql()))
+        .await;
     Ok(responder.ok("Roadmap started".to_string()))
 }
 
@@ -263,9 +275,7 @@ pub async fn fetch_frameworks() -> Result<ApiResponse<Vec<FrameworkOnClient>>, S
         Ok(frameworks) => frameworks,
         Err(e) => {
             error!(?e, "Failed to parse frameworks");
-            return Ok(responder.internal_server_error(
-                "Failed to fetch frameworks".to_string(),
-            ));
+            return Ok(responder.internal_server_error("Failed to fetch frameworks".to_string()));
         }
     };
 
@@ -303,16 +313,11 @@ pub async fn fetch_framework_detail(
         Err(e) => return Ok(e),
     };
 
-    let framework: Option<Framework> = match db
-        .select(framework_id.clone())
-        .await
-    {
+    let framework: Option<Framework> = match db.select(framework_id.clone()).await {
         Ok(framework) => framework,
         Err(e) => {
             error!(?e, "Failed to fetch framework");
-            return Ok(responder.internal_server_error(
-                "Failed to fetch framework".to_string(),
-            ));
+            return Ok(responder.internal_server_error("Failed to fetch framework".to_string()));
         }
     };
     let framework = match framework {
@@ -328,18 +333,14 @@ pub async fn fetch_framework_detail(
         Ok(response) => response,
         Err(e) => {
             error!(?e, "Failed to fetch framework milestones");
-            return Ok(responder.internal_server_error(
-                "Failed to fetch framework".to_string(),
-            ));
+            return Ok(responder.internal_server_error("Failed to fetch framework".to_string()));
         }
     };
     let milestones: Vec<Milestone> = match milestones_response.take(0) {
         Ok(milestones) => milestones,
         Err(e) => {
             error!(?e, "Failed to parse framework milestones");
-            return Ok(responder.internal_server_error(
-                "Failed to fetch framework".to_string(),
-            ));
+            return Ok(responder.internal_server_error("Failed to fetch framework".to_string()));
         }
     };
 
@@ -355,18 +356,14 @@ pub async fn fetch_framework_detail(
             Ok(response) => response,
             Err(e) => {
                 error!(?e, "Failed to fetch milestone courses");
-                return Ok(responder.internal_server_error(
-                    "Failed to fetch framework".to_string(),
-                ));
+                return Ok(responder.internal_server_error("Failed to fetch framework".to_string()));
             }
         };
         let courses: Vec<MilestoneCourseWithCourse> = match courses_response.take(0) {
             Ok(courses) => courses,
             Err(e) => {
                 error!(?e, "Failed to parse milestone courses");
-                return Ok(responder.internal_server_error(
-                    "Failed to fetch framework".to_string(),
-                ));
+                return Ok(responder.internal_server_error("Failed to fetch framework".to_string()));
             }
         };
 

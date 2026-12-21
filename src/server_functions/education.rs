@@ -13,15 +13,19 @@ use leptos::{
 #[cfg(feature = "ssr")]
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ssr")]
-use surrealdb::types::{Datetime, RecordId, ToSql, SurrealValue};
+use surrealdb::types::{Datetime, RecordId, SurrealValue, ToSql};
 #[cfg(feature = "ssr")]
 use tracing::error;
+
+#[cfg(feature = "ssr")]
+use std::sync::Arc;
+#[cfg(feature = "ssr")]
+use std::time::Duration;
 
 #[cfg(feature = "ssr")]
 use crate::database::read::education_read;
 use crate::models::api_responses::ApiResponse;
 use crate::models::catalog_entry::CatalogEntry;
-use crate::models::recommended_course_item::RecommendedCourseItem;
 #[cfg(feature = "ssr")]
 use crate::models::education::{
     Course, CourseRecord, EnrolledWithCourse, Lesson, LessonRecord, Module, ModuleRecord, Track,
@@ -30,17 +34,22 @@ use crate::models::education::{
 use crate::models::education::{
     CourseDetail, CourseLevel, CourseOnClient, CreateCourse as CreateCourseInput,
     CreateLesson as CreateLessonInput, CreateModule as CreateModuleInput, EnrollmentProgress,
-    LessonDetail, TrackOnClient, UpdateCourse as UpdateCourseInput, UpdateLesson as UpdateLessonInput,
-    UpdateModule as UpdateModuleInput,
+    LessonDetail, TrackOnClient, UpdateCourse as UpdateCourseInput,
+    UpdateLesson as UpdateLessonInput, UpdateModule as UpdateModuleInput,
 };
 #[cfg(feature = "ssr")]
-use crate::models::education::{CourseStatus, EducatorInfo, LessonOnClient, ModuleLesson, ModuleWithLessons};
+use crate::models::education::{
+    CourseStatus, EducatorInfo, LessonOnClient, ModuleLesson, ModuleWithLessons,
+};
+use crate::models::recommended_course_item::RecommendedCourseItem;
 #[cfg(feature = "ssr")]
 use crate::models::user::User;
 #[cfg(feature = "ssr")]
 use crate::services::achievement::check_and_award_achievements;
 #[cfg(feature = "ssr")]
 use crate::services::course_stats::{update_course_enrollment_count, update_course_lesson_count};
+#[cfg(feature = "ssr")]
+use crate::services::education_cache::{cached, invalidate_prefix, put};
 #[cfg(feature = "ssr")]
 use crate::services::streak::bump_streak;
 #[cfg(feature = "ssr")]
@@ -193,54 +202,79 @@ async fn load_catalog(
         Err(e) => return Ok(e),
     };
     let responder = ServerResponse::new(options);
-    let mut query = String::from(
-        r#"SELECT track.sort_order AS track_order, type::string(track) AS track_id,
-                  track.name AS track_name, id,
-                  {
-                      id: type::string(id), title: title, slug: slug,
-                      short_description: short_description, level: level,
-                      thumbnail_url: thumbnail_url, video_url: video_url,
-                      duration_minutes: duration_minutes, lesson_count: lesson_count,
-                      enrollment_count: enrollment_count, educator_name: educator.display_name
-                  } AS course
-           FROM courses
-           WHERE status = "published" AND deleted = false AND track.deleted = false"#,
-    );
-    let recommended_id = if let Some(id) = recommended_for {
-        let id: RecordId = match parse_record_id(&id, "course_id") {
-            Ok(id) => id,
+
+    // Preview and recommendations are slices of the same ordered full
+    // catalog, so one cached query serves all three shapes.
+    let recommended_id = match recommended_for {
+        Some(id) => match parse_record_id(&id, "course_id") {
+            Ok(id) => Some(id.to_sql()),
             Err(e) => return Ok(e),
-        };
-        query.push_str(" AND id != $id ORDER BY track_order, track_id, id LIMIT 3");
-        Some(id)
-    } else {
-        if preview {
-            query.insert_str(0,
-                "LET $first = (SELECT id, sort_order FROM tracks WHERE deleted = false
-                 ORDER BY sort_order, id LIMIT 1)[0].id; ",
-            );
-            query.push_str(" AND track = $first ORDER BY id LIMIT 5");
-        } else {
-            query.push_str(" ORDER BY track_order, track_id, id");
-        }
-        None
+        },
+        None => None,
     };
 
-    let entries = education_read(&db, async |db| {
-        db.query(query.clone())
-            .bind(("id", recommended_id.clone()))
-            .await
-            .and_then(|response| response.check())
-            .and_then(|mut response| response.take(response.num_statements() - 1))
-    })
+    let db_loader = db.clone();
+    let full = cached::<Arc<Vec<CatalogEntry>>, _>(
+        "catalog:full",
+        Duration::from_secs(60),
+        async move {
+            let entries = education_read(&db_loader, async |db| {
+                db.query(
+                    r#"SELECT track.sort_order AS track_order, type::string(track) AS track_id,
+                              track.name AS track_name, id,
+                              {
+                                  id: type::string(id), title: title, slug: slug,
+                                  short_description: short_description, level: level,
+                                  thumbnail_url: thumbnail_url, video_url: video_url,
+                                  duration_minutes: duration_minutes, lesson_count: lesson_count,
+                                  enrollment_count: enrollment_count, educator_name: educator.display_name
+                              } AS course
+                       FROM courses
+                       WHERE status = "published" AND deleted = false AND track.deleted = false
+                       ORDER BY track_order, track_id, id"#,
+                )
+                .await
+                .and_then(|response| response.check())
+                .and_then(|mut response| response.take(0))
+            })
+            .await?;
+            Ok(Some(Arc::new(entries)))
+        },
+    )
     .await;
-    match entries {
-        Ok(entries) => Ok(responder.ok(entries)),
+
+    let full = match full {
+        Ok(Some(entries)) => entries,
+        Ok(None) => return Ok(responder.ok(Vec::new())),
         Err(e) => {
             error!(?e, "Failed to fetch course catalog");
-            Ok(responder.internal_server_error("Failed to fetch courses".to_string()))
+            return Ok(responder.internal_server_error("Failed to fetch courses".to_string()));
         }
-    }
+    };
+
+    let entries = if let Some(exclude_id) = recommended_id {
+        full.iter()
+            .filter(|entry| entry.course.id != exclude_id)
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+    } else if preview {
+        match full.first() {
+            Some(first) => {
+                let first_track = first.track_id.clone();
+                full.iter()
+                    .filter(|entry| entry.track_id == first_track)
+                    .take(5)
+                    .cloned()
+                    .collect::<Vec<_>>()
+            }
+            None => Vec::new(),
+        }
+    } else {
+        (*full).clone()
+    };
+
+    Ok(responder.ok(entries))
 }
 
 #[server(input = Json, output = Json, prefix = "/education", endpoint = "track-courses")]
@@ -324,11 +358,18 @@ pub async fn fetch_course_details(
         Err(e) => return Ok(e),
     };
 
+    let cache_key = format!("course:{}", course_id.to_sql());
+    if let Ok(Some(detail)) =
+        cached::<Arc<CourseDetail>, _>(&cache_key, Duration::from_secs(60), async { Ok(None) })
+            .await
+    {
+        return Ok(responder.ok((*detail).clone()));
+    }
+
     // Return the course, ordered modules and lesson summaries in one round trip.
     let result = education_read(&db, async |db| {
-        db
-            .query(
-                r#"SELECT * FROM courses WHERE id = $course_id AND status = "published"
+        db.query(
+            r#"SELECT * FROM courses WHERE id = $course_id AND status = "published"
                       AND deleted = false FETCH educator;
                    LET $modules = (SELECT * FROM modules WHERE course = $course_id
                       AND deleted = false);
@@ -397,6 +438,12 @@ pub async fn fetch_course_details(
         progress_percent: 0.0,
     };
 
+    put::<Arc<CourseDetail>>(
+        &cache_key,
+        Duration::from_secs(60),
+        Arc::new(payload.clone()),
+    )
+    .await;
     Ok(responder.ok(payload))
 }
 
@@ -419,6 +466,14 @@ pub async fn fetch_lesson_details(
         Ok(id) => id,
         Err(e) => return Ok(e),
     };
+
+    let cache_key = format!("lesson:{}", lesson_id.to_sql());
+    if let Ok(Some(detail)) =
+        cached::<Arc<LessonDetail>, _>(&cache_key, Duration::from_secs(60), async { Ok(None) })
+            .await
+    {
+        return Ok(responder.ok((*detail).clone()));
+    }
 
     // Resolve the hierarchy, sidebar and optional quiz in one cloud round trip.
     let result = education_read(&db, async |db| {
@@ -498,6 +553,12 @@ pub async fn fetch_lesson_details(
         has_quiz,
     };
 
+    put::<Arc<LessonDetail>>(
+        &cache_key,
+        Duration::from_secs(60),
+        Arc::new(payload.clone()),
+    )
+    .await;
     Ok(responder.ok(payload))
 }
 
@@ -622,6 +683,8 @@ pub async fn enroll_course(course_id: String) -> Result<ApiResponse<String>, Ser
     }
 
     let _ = update_course_enrollment_count(&course_id, &db).await;
+    invalidate_prefix::<Arc<Vec<EnrollmentProgress>>>(&format!("enrollments:{}", user.id.to_sql()))
+        .await;
 
     Ok(responder.ok("Enrolled successfully".to_string()))
 }
@@ -646,7 +709,7 @@ pub async fn unenroll_course(course_id: String) -> Result<ApiResponse<String>, S
         .bind(("course_id", course_id.clone()))
         .await
     {
-        Ok(_) => {},
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to unenroll from course");
             return Ok(
@@ -656,6 +719,8 @@ pub async fn unenroll_course(course_id: String) -> Result<ApiResponse<String>, S
     };
 
     let _ = update_course_enrollment_count(&course_id, &db).await;
+    invalidate_prefix::<Arc<Vec<EnrollmentProgress>>>(&format!("enrollments:{}", user.id.to_sql()))
+        .await;
 
     Ok(responder.ok("Unenrolled successfully".to_string()))
 }
@@ -676,15 +741,24 @@ async fn load_enrollments(
         };
     let responder = ServerResponse::new(response_options);
 
+    let cache_key = format!("enrollments:{}:{preview}", user.id.to_sql());
+    if let Ok(Some(payload)) =
+        cached::<Arc<Vec<EnrollmentProgress>>, _>(&cache_key, Duration::from_secs(30), async {
+            Ok(None)
+        })
+        .await
+    {
+        return Ok(responder.ok((*payload).clone()));
+    }
+
     let limit = if preview { "LIMIT 5" } else { "" };
     let mut response = match education_read(&db, async |db| {
-        db
-            .query(format!(
-                "SELECT enrolled_at, progress_percent, last_accessed_at, out FROM enrolled
+        db.query(format!(
+            "SELECT enrolled_at, progress_percent, last_accessed_at, out FROM enrolled
                  WHERE in = $user_id {limit} FETCH out"
-            ))
-            .bind(("user_id", user.id.clone()))
-            .await
+        ))
+        .bind(("user_id", user.id.clone()))
+        .await
     })
     .await
     {
@@ -711,6 +785,12 @@ async fn load_enrollments(
         .map(EnrollmentProgress::new)
         .collect::<Vec<_>>();
 
+    put::<Arc<Vec<EnrollmentProgress>>>(
+        &cache_key,
+        Duration::from_secs(30),
+        Arc::new(payload.clone()),
+    )
+    .await;
     Ok(responder.ok(payload))
 }
 
@@ -817,12 +897,10 @@ pub async fn complete_lesson(lesson_id: String) -> Result<ApiResponse<String>, S
             .bind(("lesson_id", lesson_id.clone()))
             .await
         {
-            Ok(_) => {},
+            Ok(_) => {}
             Err(e) => {
                 error!(?e, "Failed to mark lesson as completed");
-                return Ok(
-                    responder.internal_server_error("Failed to complete lesson".to_string())
-                );
+                return Ok(responder.internal_server_error("Failed to complete lesson".to_string()));
             }
         };
     }
@@ -910,12 +988,10 @@ pub async fn complete_lesson(lesson_id: String) -> Result<ApiResponse<String>, S
         ))
         .await
     {
-        Ok(_) => {},
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to update enrollment progress");
-            return Ok(
-                responder.internal_server_error("Failed to complete lesson".to_string())
-            );
+            return Ok(responder.internal_server_error("Failed to complete lesson".to_string()));
         }
     };
 
@@ -967,6 +1043,8 @@ pub async fn complete_lesson(lesson_id: String) -> Result<ApiResponse<String>, S
 
     let _ = bump_streak(&user.id, &db).await;
     let _ = check_and_award_achievements(&user.id, &db).await;
+    invalidate_prefix::<Arc<Vec<EnrollmentProgress>>>(&format!("enrollments:{}", user.id.to_sql()))
+        .await;
 
     Ok(responder.ok("Lesson marked as completed".to_string()))
 }
@@ -1132,6 +1210,7 @@ pub async fn create_course(
         return Ok(responder.internal_server_error("Failed to create course".to_string()));
     }
 
+    invalidate_prefix::<Arc<Vec<CatalogEntry>>>("catalog:").await;
     Ok(responder.created("Course created".to_string()))
 }
 
@@ -1203,6 +1282,8 @@ pub async fn update_course(
         return Ok(responder.internal_server_error("Failed to update course".to_string()));
     }
 
+    invalidate_prefix::<Arc<Vec<CatalogEntry>>>("catalog:").await;
+    invalidate_prefix::<Arc<CourseDetail>>("course:").await;
     Ok(responder.ok("Course updated".to_string()))
 }
 
@@ -1285,20 +1366,16 @@ pub async fn publish_course(course_id: String) -> Result<ApiResponse<String>, Se
 
     let update_query =
         "UPDATE ONLY $course_id SET status = \"published\", updated_at = time::now()";
-    match db
-        .query(update_query)
-        .bind(("course_id", course_id))
-        .await
-    {
-        Ok(_) => {},
+    match db.query(update_query).bind(("course_id", course_id)).await {
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to publish course");
-            return Ok(
-                responder.internal_server_error("Failed to publish course".to_string())
-            );
+            return Ok(responder.internal_server_error("Failed to publish course".to_string()));
         }
     };
 
+    invalidate_prefix::<Arc<Vec<CatalogEntry>>>("catalog:").await;
+    invalidate_prefix::<Arc<CourseDetail>>("course:").await;
     Ok(responder.ok("Course published".to_string()))
 }
 
@@ -1346,18 +1423,15 @@ pub async fn create_module(
     };
 
     let create_query = "CREATE ONLY modules CONTENT $module";
-    match db
-        .query(create_query)
-        .bind(("module", record))
-        .await
-    {
-        Ok(_) => {},
+    match db.query(create_query).bind(("module", record)).await {
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to create module");
             return Ok(responder.internal_server_error("Failed to create module".to_string()));
         }
     };
 
+    invalidate_prefix::<Arc<CourseDetail>>("course:").await;
     Ok(responder.created("Module created".to_string()))
 }
 
@@ -1420,13 +1494,14 @@ pub async fn update_module(
         .bind(("record", merge_without_none_fields(record)))
         .await
     {
-        Ok(_) => {},
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to update module");
             return Ok(responder.internal_server_error("Failed to update module".to_string()));
         }
     };
 
+    invalidate_prefix::<Arc<CourseDetail>>("course:").await;
     Ok(responder.ok("Module updated".to_string()))
 }
 
@@ -1460,12 +1535,8 @@ pub async fn delete_module(module_id: String) -> Result<ApiResponse<String>, Ser
     }
 
     let update_query = "UPDATE ONLY $module_id SET deleted = true, updated_at = time::now()";
-    match db
-        .query(update_query)
-        .bind(("module_id", module_id))
-        .await
-    {
-        Ok(_) => {},
+    match db.query(update_query).bind(("module_id", module_id)).await {
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to delete module");
             return Ok(responder.internal_server_error("Failed to delete module".to_string()));
@@ -1479,7 +1550,7 @@ pub async fn delete_module(module_id: String) -> Result<ApiResponse<String>, Ser
         .bind(("module_id", module.id.clone()))
         .await
     {
-        Ok(_) => {},
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to delete module lessons");
             return Ok(responder.internal_server_error("Failed to delete module".to_string()));
@@ -1488,6 +1559,7 @@ pub async fn delete_module(module_id: String) -> Result<ApiResponse<String>, Ser
 
     let _ = update_course_lesson_count(&module.course, &db).await;
 
+    invalidate_prefix::<Arc<CourseDetail>>("course:").await;
     Ok(responder.ok("Module deleted".to_string()))
 }
 
@@ -1556,12 +1628,8 @@ pub async fn create_lesson(
     };
 
     let create_query = "CREATE ONLY lessons CONTENT $lesson";
-    match db
-        .query(create_query)
-        .bind(("lesson", record))
-        .await
-    {
-        Ok(_) => {},
+    match db.query(create_query).bind(("lesson", record)).await {
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to create lesson");
             return Ok(responder.internal_server_error("Failed to create lesson".to_string()));
@@ -1570,6 +1638,8 @@ pub async fn create_lesson(
 
     let _ = update_course_lesson_count(&module.course, &db).await;
 
+    invalidate_prefix::<Arc<LessonDetail>>("lesson:").await;
+    invalidate_prefix::<Arc<CourseDetail>>("course:").await;
     Ok(responder.created("Lesson created".to_string()))
 }
 
@@ -1653,7 +1723,7 @@ pub async fn update_lesson(
         .bind(("record", merge_without_none_fields(record)))
         .await
     {
-        Ok(_) => {},
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to update lesson");
             return Ok(responder.internal_server_error("Failed to update lesson".to_string()));
@@ -1662,6 +1732,8 @@ pub async fn update_lesson(
 
     let _ = update_course_lesson_count(&module.course, &db).await;
 
+    invalidate_prefix::<Arc<LessonDetail>>("lesson:").await;
+    invalidate_prefix::<Arc<CourseDetail>>("course:").await;
     Ok(responder.ok("Lesson updated".to_string()))
 }
 
@@ -1707,12 +1779,8 @@ pub async fn delete_lesson(lesson_id: String) -> Result<ApiResponse<String>, Ser
     }
 
     let update_query = "UPDATE ONLY $lesson_id SET deleted = true, updated_at = time::now()";
-    match db
-        .query(update_query)
-        .bind(("lesson_id", lesson_id))
-        .await
-    {
-        Ok(_) => {},
+    match db.query(update_query).bind(("lesson_id", lesson_id)).await {
+        Ok(_) => {}
         Err(e) => {
             error!(?e, "Failed to delete lesson");
             return Ok(responder.internal_server_error("Failed to delete lesson".to_string()));
@@ -1721,5 +1789,7 @@ pub async fn delete_lesson(lesson_id: String) -> Result<ApiResponse<String>, Ser
 
     let _ = update_course_lesson_count(&module.course, &db).await;
 
+    invalidate_prefix::<Arc<LessonDetail>>("lesson:").await;
+    invalidate_prefix::<Arc<CourseDetail>>("course:").await;
     Ok(responder.ok("Lesson deleted".to_string()))
 }
