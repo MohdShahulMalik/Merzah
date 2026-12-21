@@ -9,4 +9,5 @@ pub mod mihrab;
 pub mod modal;
 pub mod nav;
 pub mod sections;
+pub mod skeleton;
 pub mod text_input;
