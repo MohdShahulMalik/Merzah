@@ -15,6 +15,7 @@ pub fn PrayerCard(
     prayer_name: String,
     jamat_time: String,
     adhan_time: String,
+    #[prop(optional)] calculated: bool,
     is_current: bool,
 ) -> impl IntoView {
     let border_classes = move || {
@@ -47,7 +48,7 @@ pub fn PrayerCard(
                         </span>
                     </Show>
                     <span class = "mt-1.5 block text-[0.65rem] font-medium uppercase leading-none tracking-[0.16em] text-foreground-600">
-                        "Adhan"
+                        {if calculated { "Start" } else { "Adhan" }}
                     </span>
                 </div>
 
@@ -88,8 +89,9 @@ pub fn NextPrayerReminderCard(
     location: String,
     mosque_name: String,
     prayer_name: String,
-    iqamah_time: String,
-    remaining: ReadSignal<u64>,
+    time_label: &'static str,
+    prayer_time: String,
+    remaining: Signal<u64>,
 ) -> impl IntoView {
     view! {
         <section class="relative overflow-hidden rounded-2xl border border-violet-900/20 bg-[radial-gradient(circle_at_top,_rgba(255,255,255,0.16),_transparent_28%),linear-gradient(135deg,_#23104a_0%,_#31105d_48%,_#24103f_100%)] px-4 py-6 text-white shadow-[0_1.5rem_4rem_rgba(37,16,79,0.22)] sm:rounded-4xl sm:px-6 sm:py-7">
@@ -132,8 +134,8 @@ pub fn NextPrayerReminderCard(
                             {prayer_name}
                         </h2>
                         <p class="flex flex-col items-end text-base leading-tight md:flex-row md:items-center md:gap-1 md:text-lg">
-                            <span class="text-xs text-sky-100/75 md:text-sky-100/55">"IQAMAH"</span>
-                            <span class="font-semibold text-sky-200">{iqamah_time}</span>
+                            <span class="text-xs text-sky-100/75 md:text-sky-100/55">{time_label}</span>
+                            <span class="font-semibold text-sky-200">{prayer_time}</span>
                         </p>
                     </div>
                 </div>

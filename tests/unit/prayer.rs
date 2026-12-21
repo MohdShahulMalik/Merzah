@@ -1,8 +1,12 @@
 use chrono::NaiveTime;
+use chrono::{NaiveDate, TimeZone, Utc};
+use chrono_tz::America::New_York;
 use merzah::models::mosque::PrayerTimes;
+use merzah::models::mosque::mosque_timezone;
 use merzah::utils::prayer::format_iqamah;
 use merzah::utils::prayer::next_jamat;
 use merzah::utils::prayer::remaining_hms;
+use merzah::utils::prayer::{calculated_starts, next_start};
 use rstest::rstest;
 
 fn sample_jamat() -> PrayerTimes {
@@ -61,4 +65,40 @@ fn counts_down_to_target(
 #[case::morning(at(5, 30), "5:30 AM")]
 fn formats_iqamah(#[case] time: NaiveTime, #[case] expected: &str) {
     assert_eq!(format_iqamah(time), expected);
+}
+
+#[rstest]
+#[case(12, 19, -5)]
+#[case(6, 19, -4)]
+fn calculated_prayers_use_mosque_date_and_zone(
+    #[case] month: u32,
+    #[case] day: u32,
+    #[case] offset: i32,
+) {
+    let location = (40.6768592, -73.9300952);
+    assert_eq!(
+        mosque_timezone(location).as_deref(),
+        Some("America/New_York")
+    );
+    let date = NaiveDate::from_ymd_opt(2026, month, day).unwrap();
+    let starts = calculated_starts(location, date, New_York).unwrap();
+    let morning = Utc.with_ymd_and_hms(2026, month, day, 14, 0, 0).unwrap();
+    assert_eq!(next_start(&starts, morning), Some(("Dhuhr", starts[1])));
+    assert_eq!(
+        starts[1].fixed_offset().offset().local_minus_utc(),
+        offset * 3600
+    );
+    assert!((at(11, 40)..at(13, 20)).contains(&starts[1].time()));
+    assert_eq!(
+        next_start(&starts, starts[4].to_utc()),
+        Some(("Fajr", starts[5]))
+    );
+    let tomorrow = calculated_starts(location, date.succ_opt().unwrap(), New_York).unwrap();
+    assert_eq!(starts[5], tomorrow[0]);
+}
+
+#[test]
+fn missing_geometry_has_no_calculated_schedule() {
+    assert_eq!(mosque_timezone((0.0, 0.0)), None);
+    assert!(calculated_starts((0.0, 0.0), Utc::now().date_naive(), New_York).is_none());
 }

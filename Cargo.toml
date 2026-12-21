@@ -30,6 +30,9 @@ once_cell = { version = "1.21.3", optional = true }
 dotenvy = { version = "0.15.7", optional = true }
 serde_json = { version = "1.0.145", optional = true }
 chrono = { version = "0.4.42", features = ["serde"] }
+chrono-tz = "0.10"
+salah = "0.7.6"
+tzf-rs = { version = "2.3", optional = true, default-features = false, features = ["bundled"] }
 base64 = { version = "0.22.1", optional = true }
 sha2 = { version = "0.10", optional = true }
 hex = { version = "0.4", optional = true }
@@ -51,6 +54,7 @@ reactive_stores = "0.4.2"
 csr = ["leptos/csr"]
 hydrate = ["leptos/hydrate"]
 ssr = [
+  "dep:tzf-rs",
   "dep:actix-files",
   "dep:actix-web",
   "dep:leptos_actix",

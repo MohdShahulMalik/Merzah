@@ -1,5 +1,6 @@
-use chrono::NaiveTime;
-use chrono::TimeDelta;
+use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveTime, TimeDelta, TimeZone, Utc, Weekday};
+use chrono_tz::Tz;
+use salah::{Configuration, Coordinates, Madhab, Method, Prayer, PrayerTimes as SolarTimes};
 
 use crate::models::api_responses::MosqueResponse;
 use crate::models::mosque::PrayerTimes;
@@ -74,41 +75,102 @@ pub fn pad2(value: u64) -> String {
     format!("{value:02}")
 }
 
-/// Builds everything `NextPrayerReminderCard` needs from one mosque.
-///
-/// Missing `jamat_times` yields a `has_times: false` placeholder instead of
-/// a countdown, so the page never has to branch on prayer math itself.
+/// Five daily prayer starts plus the following day's Fajr. Never infer
+/// congregation times or a Friday service from the position of the sun.
+pub fn calculated_starts(
+    (lat, lon): (f64, f64),
+    date: NaiveDate,
+    zone: Tz,
+) -> Option<[DateTime<Tz>; 6]> {
+    // Avoid polar dates without a sunrise/sunset and missing point geometry.
+    if !(-65.0..=65.0).contains(&lat)
+        || !(-180.0..=180.0).contains(&lon)
+        || (lat, lon) == (0.0, 0.0)
+    {
+        return None;
+    }
+    let coordinates = Coordinates::new(lat, lon);
+    let params = Configuration::with(Method::MuslimWorldLeague, Madhab::Shafi);
+    let schedule = SolarTimes::new(date, coordinates, params);
+    // FajrTomorrow in salah 0.7 is unrounded. Use the next day's schedule
+    // so the countdown and the displayed minute agree across midnight.
+    let tomorrow = SolarTimes::new(date.succ_opt()?, coordinates, params);
+    let starts = [
+        schedule.time(Prayer::Fajr),
+        schedule.time(Prayer::Dhuhr),
+        schedule.time(Prayer::Asr),
+        schedule.time(Prayer::Maghrib),
+        schedule.time(Prayer::Isha),
+        tomorrow.time(Prayer::Fajr),
+    ]
+    .map(|start| start.with_timezone(&zone));
+    (starts[1].date_naive() == date && starts.windows(2).all(|pair| pair[0] < pair[1]))
+        .then_some(starts)
+}
+
+pub fn next_start(
+    starts: &[DateTime<Tz>; 6],
+    now: DateTime<Utc>,
+) -> Option<(&'static str, DateTime<Tz>)> {
+    ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha", "Fajr"]
+        .into_iter()
+        .zip(starts.iter().copied())
+        .find(|(_, start)| *start > now)
+}
+
 pub fn next_prayer_card_data(
     mosque: &MosqueResponse,
-    now: NaiveTime,
-    is_friday: bool,
+    now: DateTime<Utc>,
+    calculated: Option<&[DateTime<Tz>; 6]>,
 ) -> NextPrayerCardData {
     let mosque_name = mosque
         .name
         .clone()
         .unwrap_or_else(|| UNNAMED_MOSQUE_NAME.to_string());
-    let location = mosque
-        .city
-        .clone()
-        .unwrap_or_else(|| "Nearby".to_string());
+    let location = mosque.city.clone().unwrap_or_else(|| "Nearby".to_string());
 
-    match mosque.jamat_times.as_ref() {
-        None => NextPrayerCardData::without_times(mosque_name, location),
-        Some(jamat) => {
-            let info = next_jamat(jamat, now, is_friday);
-            let total_seconds = info.hours * 3600 + info.minutes * 60 + info.seconds;
-
-            NextPrayerCardData::new(
+    if let Some(times) = mosque.jamat_times.as_ref().or(mosque.adhan_times.as_ref()) {
+        let zone = mosque
+            .timezone
+            .as_deref()
+            .and_then(|name| name.parse::<Tz>().ok());
+        let local = zone
+            .map(|tz| now.with_timezone(&tz).naive_local())
+            .unwrap_or_else(|| now.with_timezone(&Local).naive_local());
+        let info = next_jamat(times, local.time(), local.weekday() == Weekday::Fri);
+        let date = local.date() + TimeDelta::days(i64::from(info.is_tomorrow));
+        let wall = date.and_time(info.time);
+        let target = match zone {
+            Some(tz) => tz.from_local_datetime(&wall).earliest().map(|t| t.to_utc()),
+            None => Local
+                .from_local_datetime(&wall)
+                .earliest()
+                .map(|t| t.to_utc()),
+        };
+        if let Some(target) = target {
+            let label = if mosque.jamat_times.is_some() {
+                "IQAMAH"
+            } else {
+                "ADHAN"
+            };
+            return NextPrayerCardData::new(
                 mosque_name,
                 location,
-                info.name.to_string(),
+                info.name.to_owned(),
+                label,
                 format_iqamah(info.time),
-                pad2(info.hours),
-                pad2(info.minutes),
-                pad2(info.seconds),
-                total_seconds,
-                true,
-            )
+                target,
+            );
         }
+    } else if let Some((name, start)) = calculated.and_then(|times| next_start(times, now)) {
+        return NextPrayerCardData::new(
+            mosque_name,
+            location,
+            name.to_owned(),
+            "CALCULATED · MWL",
+            format_iqamah(start.time()),
+            start.to_utc(),
+        );
     }
+    NextPrayerCardData::without_times(mosque_name, location)
 }

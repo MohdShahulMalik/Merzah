@@ -2,9 +2,13 @@ use garde::Validate;
 use serde::Deserialize;
 use serde::Serialize;
 #[cfg(feature = "ssr")]
-use surrealdb::types::{RecordId, ToSql};
+use std::sync::LazyLock;
 #[cfg(feature = "ssr")]
 use surrealdb::types::{Geometry, SurrealValue};
+#[cfg(feature = "ssr")]
+use surrealdb::types::{RecordId, ToSql};
+#[cfg(feature = "ssr")]
+use tzf_rs::DefaultFinder;
 
 #[cfg(feature = "ssr")]
 use crate::models::api_responses::MosqueResponse;
@@ -135,14 +139,31 @@ fn point_to_lat_lon(geometry: &Geometry) -> (f64, f64) {
 }
 
 #[cfg(feature = "ssr")]
+pub fn mosque_timezone((lat, lon): (f64, f64)) -> Option<String> {
+    static ZONES: LazyLock<DefaultFinder> = LazyLock::new(DefaultFinder::new);
+    if (lat, lon) == (0.0, 0.0)
+        || lat.abs() > 90.0
+        || lon.abs() > 180.0
+        || !lat.is_finite()
+        || !lon.is_finite()
+    {
+        return None;
+    }
+    let name = ZONES.get_tz_name(lon, lat);
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+#[cfg(feature = "ssr")]
 impl MosqueSearchResult {
     pub fn from(self) -> MosqueResponse {
         let imam = self.imam.map(|imam| imam.into());
         let muazzin = self.muazzin.map(|muazzin| muazzin.into());
 
+        let location = point_to_lat_lon(&self.location);
         MosqueResponse {
             id: self.id.to_sql(),
-            location: point_to_lat_lon(&self.location),
+            location,
+            timezone: mosque_timezone(location),
             name: self.name,
             street: self.street,
             city: self.city,

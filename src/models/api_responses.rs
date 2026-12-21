@@ -33,6 +33,7 @@ impl<T> ApiResponse<T> {
 pub struct MosqueResponse {
     pub id: String,
     pub location: (f64, f64),
+    pub timezone: Option<String>,
     pub name: Option<String>,
     pub street: Option<String>,
     pub city: Option<String>,
