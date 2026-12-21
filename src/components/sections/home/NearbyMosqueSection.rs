@@ -11,6 +11,7 @@ use crate::components::favorites::use_favorites;
 use crate::components::cards::NearbyMosqueCard;
 use crate::components::cards::DEFAULT_MOSQUE_IMAGE;
 use crate::components::modal::MosqueInfoDialog;
+use crate::components::skeleton::row;
 use crate::models::api_responses::MosqueResponse;
 use crate::models::location::GeoPosition;
 use crate::models::nearby_mosque::NearbyMosqueCardItem;
@@ -31,9 +32,7 @@ pub fn NearbyMosquesSection() -> impl IntoView {
 
     view! {
         <div class="flex min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto scrollbar-hide pb-4 sm:gap-5">
-            <Suspense fallback=move || view! {
-                <p class="text-sm text-foreground-600">"Finding mosques near you…"</p>
-            }>
+            <Suspense fallback=|| row("Finding nearby mosques", true)>
                 {move || {
                 let now = Local::now();
                 let is_friday = now.weekday() == Weekday::Fri;

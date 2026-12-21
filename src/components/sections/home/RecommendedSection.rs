@@ -2,6 +2,7 @@ use leptos::IntoView;
 use leptos::prelude::*;
 
 use crate::components::cards::EducationalResourceCard;
+use crate::components::skeleton::row;
 use crate::models::recommended_course_item::RecommendedCourseItem;
 use crate::pages::layout::Enrollments;
 use crate::server_functions::education::fetch_home_catalog;
@@ -26,9 +27,7 @@ pub fn RecommendedSection() -> impl IntoView {
 
     view! {
         <div class="flex min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto scrollbar-hide pb-4 sm:gap-5">
-            <Suspense fallback=move || view! {
-                <p class="text-sm text-foreground-600">"Loading recommendations…"</p>
-            }>
+            <Suspense fallback=|| row("Loading recommendations", true)>
                 {move || {
                 let items = courses.get().unwrap_or_default();
                 let empty = items.is_empty();

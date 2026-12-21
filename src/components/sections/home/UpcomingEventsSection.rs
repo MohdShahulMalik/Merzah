@@ -3,6 +3,7 @@ use leptos::prelude::*;
 
 use crate::components::cards::MosqueEventCard;
 use crate::components::modal::MosqueInfoDialog;
+use crate::components::skeleton::row;
 use crate::models::events::EventCategory;
 use crate::models::events::PersonalEvent;
 use crate::models::nearby_mosque::UNNAMED_MOSQUE_NAME;
@@ -71,9 +72,7 @@ pub fn UpcomingEventsSection() -> impl IntoView {
 
     view! {
         <div class="flex min-w-0 snap-x snap-mandatory gap-4 overflow-x-auto scrollbar-hide pb-4 sm:gap-5">
-            <Suspense fallback=move || view! {
-                <p class="text-sm text-foreground-600">"Loading events…"</p>
-            }>
+            <Suspense fallback=|| row("Loading events", false)>
                 {move || {
                 let items = events.with(|rows| {
                     rows.as_deref().unwrap_or_default().iter()

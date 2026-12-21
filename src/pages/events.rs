@@ -9,12 +9,17 @@ use crate::app::AppStateStoreFields;
 use crate::components::cards::AllEventCard;
 use crate::components::filters::{FilterGroup, FilterOption, Filters, default_selection};
 use crate::components::icons::SearchXIcon;
+use crate::components::skeleton::cards;
 use crate::components::sections::AllEventsSection;
 use crate::components::sections::FeaturedEventsSection;
 use crate::components::sections::events::featured_events_section::FEATURED_COUNT;
 use crate::models::event_page_item::EventPageItem;
 use crate::models::events::PersonalEvent;
 use crate::utils::geocode::reverse_geocode;
+
+fn event_skeleton() -> impl IntoView {
+    cards("Loading events", "grid gap-5 sm:grid-cols-2 sm:gap-8 xl:grid-cols-3", 3, false)
+}
 
 #[component]
 pub fn Events() -> impl IntoView {
@@ -89,6 +94,7 @@ pub fn Events() -> impl IntoView {
         let query = search.get().trim().to_lowercase();
         let selection = active.get();
         let category = selection.first().cloned().unwrap_or_else(|| "All".to_string());
+        let category_query = category.to_lowercase();
         let time = selection.get(1).cloned().unwrap_or_else(|| "This Week".to_string());
         let time_constrained = time != default_time;
 
@@ -100,10 +106,10 @@ pub fn Events() -> impl IntoView {
                 .iter()
                 .filter(|personal| {
                     let event = &personal.event;
-                    let mosque_name = event.mosque_name.clone().unwrap_or_default();
+                    let mosque_name = event.mosque_name.as_deref().unwrap_or_default();
                     let category_label = format!("{:?}", event.category);
-                    let local_date = event.date.with_timezone(&chrono::Local).date_naive();
                     let local_now = event.date.with_timezone(&chrono::Local);
+                    let local_date = local_now.date_naive();
 
                     let matches_query = query.is_empty()
                         || event.title.to_lowercase().contains(&query)
@@ -114,7 +120,7 @@ pub fn Events() -> impl IntoView {
                         || category_label.eq_ignore_ascii_case(&category)
                         || format!("{} {}", event.title, event.description)
                             .to_lowercase()
-                            .contains(&category.to_lowercase());
+                            .contains(&category_query);
                     let matches_time = !time_constrained
                         || match time.as_str() {
                             "Today" => local_date == today,
@@ -145,6 +151,7 @@ pub fn Events() -> impl IntoView {
                 active=active
             />
 
+            <Suspense fallback=event_skeleton>
             {move || {
                 if searching() {
                     let matches = filtered_events();
@@ -221,9 +228,7 @@ pub fn Events() -> impl IntoView {
                                     <h1 class="min-w-0 text-2xl font-bold text-foreground-900 sm:text-3xl text-balance">"Featured Events"</h1>
                                 </div>
 
-                                <Suspense fallback=move || view! {
-                                    <p class="text-sm text-foreground-600">"Loading featured events…"</p>
-                                }>
+                                <Suspense fallback=|| cards("Loading featured events", "grid gap-5 sm:gap-8 lg:grid-cols-2", FEATURED_COUNT, false)>
                                     {move || {
                                         let items = events.with(|rows| {
                                             rows.as_deref().unwrap_or_default().iter()
@@ -239,9 +244,7 @@ pub fn Events() -> impl IntoView {
                             <section class="min-w-0 space-y-6">
                                 <h1 class="min-w-0 text-2xl font-bold text-foreground-900 sm:text-3xl text-balance">"All Events"</h1>
 
-                                <Suspense fallback=move || view! {
-                                    <p class="text-sm text-foreground-600">"Loading events…"</p>
-                                }>
+                                <Suspense fallback=event_skeleton>
                                     {move || {
                                         let items = events.with(|rows| {
                                             rows.as_deref().unwrap_or_default().iter()
@@ -257,6 +260,7 @@ pub fn Events() -> impl IntoView {
                         .into_any()
                 }
             }}
+            </Suspense>
         </div>
     }
 }
